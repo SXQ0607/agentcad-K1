@@ -71,3 +71,14 @@ For draft, declare `layers` at document level before referencing them.
 - Need many specs: `agentcad batch template.json table.csv` with `{{param}}`
   placeholders. Numeric placeholders stay unquoted, or the substituted JSON
   becomes a string and fails with `OBJ.FIELD_TYPE`.
+
+## 8. Annotate, inspect, import
+
+- Dimensions: `kind` is linear | aligned | diameter | radius | angular.
+  Diameter and radius reference a circle by `target`; tolerances go in `tol`.
+- Before calling a part printable, run `agentcad inspect FILE -o DIR` and read
+  `INSPECT.THIN_WALL` / `INSPECT.SMALL_FEATURE` / `INSPECT.OVERHANG`.
+- To modify an existing drawing, run `agentcad import-dxf old.dxf -o old.json`,
+  edit the JSON, then build. Do not redraw from screenshots.
+- Extra solids: `sphere`, `torus`, `prism`, `cone`. Electrical terminals are
+  `terminal` objects; wires accept a `tag` for the wire number.

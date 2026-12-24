@@ -14,7 +14,8 @@ from .. import geom
 from ..exporters.mesh import write_obj, write_stl_binary
 from ..build_util import register_file, safe_name
 
-_ARRAYABLE = {"box", "cylinder", "extrude", "revolve", "transform", "union"}
+_ARRAYABLE = {"box", "cylinder", "extrude", "revolve", "sphere", "torus", "prism", "cone",
+              "transform", "union"}
 _SHAPES = _ARRAYABLE | {"pattern"}
 
 TARGET_TYPES = {
@@ -205,6 +206,28 @@ def validate(doc):
                     rep.error("OBJ.PATTERN_INVALID",
                               "%s.center must be [x, y] or [x, y, z]" % oid,
                               obj=oid, field="center")
+        elif t == "sphere":
+            _num(rep, obj, "radius", oid, positive=True)
+            _num(rep, obj, "segments", oid, required=False, minimum=3.0)
+            _num(rep, obj, "rings", oid, required=False, minimum=2.0)
+        elif t == "torus":
+            big = _num(rep, obj, "radius", oid, positive=True)
+            small = _num(rep, obj, "tube", oid, positive=True)
+            if big is not None and small is not None and small >= big:
+                rep.error("OBJ.FIELD_RANGE",
+                          "%s.tube must be smaller than radius" % oid,
+                          obj=oid, field="tube")
+        elif t == "prism":
+            sides = _num(rep, obj, "sides", oid, minimum=3.0)
+            if sides is not None and int(sides) != sides:
+                rep.error("OBJ.FIELD_RANGE", "%s.sides must be an integer" % oid,
+                          obj=oid, field="sides")
+            _num(rep, obj, "radius", oid, positive=True)
+            _num(rep, obj, "height", oid, positive=True)
+        elif t == "cone":
+            _num(rep, obj, "radius", oid, positive=True)
+            _num(rep, obj, "radius_top", oid, required=False, minimum=0.0)
+            _num(rep, obj, "height", oid, positive=True)
     return rep
 
 
@@ -313,6 +336,25 @@ def mesh_of(doc, oid, cache=None, stack=None):
                     copy = geom.Mesh(list(base.verts), list(base.tris))
                     copy.transform(m)
                     mesh.add(copy)
+        elif t == "sphere":
+            mesh = geom.sphere(float(obj.get("radius", 1.0)) * s,
+                               int(obj.get("segments", 32)),
+                               int(obj.get("rings", 16)))
+        elif t == "torus":
+            mesh = geom.torus(float(obj.get("radius", 1.0)) * s,
+                              float(obj.get("tube", 0.25)) * s,
+                              int(obj.get("segments", 48)),
+                              int(obj.get("tube_segments", 24)))
+        elif t == "prism":
+            mesh = geom.prism(int(obj.get("sides", 6)),
+                              float(obj.get("radius", 1.0)) * s,
+                              float(obj.get("height", 1.0)) * s,
+                              float(obj.get("z0", 0.0) or 0.0) * s)
+        elif t == "cone":
+            mesh = geom.cone(float(obj.get("radius", 1.0)) * s,
+                             float(obj.get("radius_top", 0.0) or 0.0) * s,
+                             float(obj.get("height", 1.0)) * s,
+                             int(obj.get("segments", 64)))
     except ValueError as exc:
         rep.error("SOLID.PROFILE_DEGENERATE", "%s: %s" % (oid, exc), obj=oid)
         return None

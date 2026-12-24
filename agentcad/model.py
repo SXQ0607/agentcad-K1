@@ -61,6 +61,26 @@ SPECS = {
             "required": ["parts"],
             "optional": {},
         },
+        "sphere": {
+            "desc": "UV sphere centred on the origin.",
+            "required": ["radius"],
+            "optional": {"segments": "int (default 32)", "rings": "int (default 16)"},
+        },
+        "torus": {
+            "desc": "Torus around the Z axis.",
+            "required": ["radius", "tube"],
+            "optional": {"segments": "int (default 48)", "tube_segments": "int (default 24)"},
+        },
+        "prism": {
+            "desc": "Regular prism: polygon of circumradius radius, extruded along Z.",
+            "required": ["sides", "radius", "height"],
+            "optional": {"z0": "number"},
+        },
+        "cone": {
+            "desc": "Truncated cone. radius is the bottom radius, radius_top defaults to 0.",
+            "required": ["radius", "height"],
+            "optional": {"radius_top": "number (default 0)", "segments": "int (default 64)"},
+        },
         "pattern": {
             "desc": "Repeat a referenced object. linear: axis + step. circular: rotate copies around centre.",
             "required": ["target", "mode", "count"],
@@ -79,6 +99,11 @@ SPECS = {
             "desc": "Connect two pins. Endpoints are deviceId.pinId.",
             "required": ["from", "to"],
             "optional": {"net": "string"},
+        },
+        "terminal": {
+            "desc": "Terminal block: same shape as a device, usually two pins.",
+            "required": ["part", "pins"],
+            "optional": {"label": "string", "place": "[x,y]", "size": "[w,h]"},
         },
         "note": {
             "desc": "Free text on the sheet.",
@@ -116,6 +141,12 @@ SPECS = {
             "desc": "Linear dimension between a and b, offset perpendicular.",
             "required": ["a", "b"],
             "optional": {"offset": "number", "text": "string override", "layer": "layer id"},
+        },
+        "leader": {
+            "desc": "Leader: polyline through points, horizontal shoulder, text at the end.",
+            "required": ["points", "text"],
+            "optional": {"shoulder": "number (default 8)", "side": "1|-1", "height": "number",
+                         "layer": "layer id"},
         },
         "pattern": {
             "desc": "Repeat a referenced draft object linearly (axis x|y + step) or rotated around a 2D centre.",
@@ -341,5 +372,6 @@ def describe():
         "codes": CODES,
         "cli": ["agentcad describe", "agentcad validate FILE", "agentcad build FILE -o DIR",
                 "agentcad info FILE", "agentcad views FILE -o DIR", "agentcad batch TEMPLATE CSV -o DIR",
+                "agentcad inspect FILE -o DIR", "agentcad import-dxf FILE -o JSON",
                 "agentcad mcp"],
     }

@@ -548,3 +548,102 @@ def revolve(profile, segments=64, cap=True):
                 faces.append((c, rings[-1][k], rings[-1][k2]))
 
     return Mesh(verts, faces).fix_orientation()
+
+
+def sphere(radius, segments=32, rings=16):
+    """UV sphere centred on the origin."""
+    seg = max(3, int(segments))
+    rng = max(2, int(rings))
+    r = float(radius)
+    if r <= 0:
+        raise ValueError("radius must be positive")
+    verts = []
+    ring_idx = []
+    for i in range(rng + 1):
+        phi = math.pi * i / rng
+        z = -r * math.cos(phi)
+        rr = r * math.sin(phi)
+        if rr < EPS:
+            idx = len(verts)
+            verts.append((0.0, 0.0, z))
+            ring_idx.append([idx] * seg)
+        else:
+            idxs = []
+            for k in range(seg):
+                ang = TAU * k / seg
+                idxs.append(len(verts))
+                verts.append((rr * math.cos(ang), rr * math.sin(ang), z))
+            ring_idx.append(idxs)
+
+    faces = []
+    for i in range(rng):
+        ra, rb = ring_idx[i], ring_idx[i + 1]
+        for k in range(seg):
+            k2 = (k + 1) % seg
+            a0, a1 = ra[k], ra[k2]
+            b0, b1 = rb[k], rb[k2]
+            if a0 == a1 and b0 == b1:
+                continue
+            if a0 == a1:
+                faces.append((a0, b1, b0))
+            elif b0 == b1:
+                faces.append((a0, a1, b1))
+            else:
+                faces.append((a0, a1, b1))
+                faces.append((a0, b1, b0))
+    return Mesh(verts, faces).fix_orientation()
+
+
+def torus(major_radius, tube_radius, segments=48, tube_segments=24):
+    """Torus around the Z axis."""
+    big = float(major_radius)
+    small = float(tube_radius)
+    if big <= 0 or small <= 0:
+        raise ValueError("radii must be positive")
+    if small >= big:
+        raise ValueError("tube_radius must be smaller than major_radius")
+    seg = max(3, int(segments))
+    tseg = max(3, int(tube_segments))
+    verts = []
+    for i in range(seg):
+        u = TAU * i / seg
+        cu, su = math.cos(u), math.sin(u)
+        for j in range(tseg):
+            v = TAU * j / tseg
+            rr = big + small * math.cos(v)
+            verts.append((rr * cu, rr * su, small * math.sin(v)))
+    faces = []
+    for i in range(seg):
+        i2 = (i + 1) % seg
+        for j in range(tseg):
+            j2 = (j + 1) % tseg
+            a = i * tseg + j
+            b = i2 * tseg + j
+            c = i2 * tseg + j2
+            d = i * tseg + j2
+            faces.append((a, b, c))
+            faces.append((a, c, d))
+    return Mesh(verts, faces).fix_orientation()
+
+
+def prism(sides, radius, height, z0=0.0):
+    """Regular prism: a polygon with the given circumradius, extruded along Z."""
+    n = max(3, int(sides))
+    r = float(radius)
+    if r <= 0:
+        raise ValueError("radius must be positive")
+    ring = [[r * math.cos(TAU * k / n), r * math.sin(TAU * k / n)] for k in range(n)]
+    mesh, _complete = extrude(ring, None, height, z0)
+    return mesh
+
+
+def cone(radius_bottom, radius_top, height, segments=64):
+    """Truncated cone (a cylinder when both radii match, a cone when top is 0)."""
+    rb = float(radius_bottom)
+    rt = float(radius_top)
+    h = float(height)
+    if rb <= 0 or h <= 0:
+        raise ValueError("bottom radius and height must be positive")
+    if rt < 0 or rt >= 1e9:
+        raise ValueError("top radius must be >= 0")
+    return revolve([[rb, 0.0], [rt, h]], segments, cap=True)

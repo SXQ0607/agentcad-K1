@@ -3,6 +3,7 @@
 from __future__ import annotations
 
 import json
+import math
 import os
 import struct
 import sys
@@ -364,6 +365,160 @@ class TestBatch(unittest.TestCase):
             report = run_batch(tp, cp, os.path.join(tmp, "out"))
             self.assertFalse(report.ok)
             self.assertIn("BATCH.PARAM_MISSING", [e["code"] for e in report.errors])
+
+
+
+class TestPrimitives(unittest.TestCase):
+    def test_sphere_matches_analytic_volume(self):
+        mesh = geom.sphere(10.0, 48, 24)
+        self.assertTrue(mesh.is_watertight())
+        self.assertAlmostEqual(mesh.signed_volume(), 4.0 / 3.0 * math.pi * 1000, delta=40)
+
+    def test_torus_matches_analytic_volume(self):
+        mesh = geom.torus(10.0, 2.0, 64, 32)
+        self.assertTrue(mesh.is_watertight())
+        self.assertAlmostEqual(mesh.signed_volume(), 2 * math.pi ** 2 * 10 * 4, delta=12)
+
+    def test_prism_is_hexagonal(self):
+        mesh = geom.prism(6, 10.0, 5.0)
+        self.assertTrue(mesh.is_watertight())
+        expected = 0.5 * 6 * 100 * math.sin(math.radians(60)) * 5
+        self.assertAlmostEqual(mesh.signed_volume(), expected, delta=1.0)
+
+    def test_cone_is_a_cone(self):
+        mesh = geom.cone(10.0, 0.0, 20.0, 96)
+        self.assertTrue(mesh.is_watertight())
+        self.assertAlmostEqual(mesh.signed_volume(), math.pi * 100 * 20 / 3.0, delta=8)
+
+    def test_new_primitives_build_end_to_end(self):
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "mixed", "objects": [
+            {"id": "s", "type": "sphere", "radius": 10},
+            {"id": "t", "type": "torus", "radius": 20, "tube": 4},
+            {"id": "p", "type": "prism", "sides": 6, "radius": 12, "height": 8},
+            {"id": "c", "type": "cone", "radius": 10, "height": 15},
+            {"id": "all", "type": "union", "parts": ["s", "t", "p", "c"]}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertGreater(report.stats["parts"][0]["mesh"]["triangles"], 1000)
+
+
+class TestAnnotation(unittest.TestCase):
+    def _build(self, objects):
+        doc = Document({"schema": "agentcad/1", "kind": "draft", "name": "ann",
+                        "layers": [{"id": "0"}, {"id": "dim"}], "objects": objects})
+        tmp = tempfile.mkdtemp()
+        report = do_build(doc, out_dir=tmp)
+        return report, tmp
+
+    def test_diameter_radius_use_control_codes(self):
+        report, tmp = self._build([
+            {"id": "c1", "type": "circle", "c": [20, 20], "r": 10},
+            {"id": "d1", "type": "dim", "kind": "diameter", "target": "c1",
+             "layer": "dim", "tol": [0.1, -0.2]},
+            {"id": "d2", "type": "dim", "kind": "radius", "target": "c1", "layer": "dim"},
+        ])
+        self.assertTrue(report.ok, report.errors)
+        with open(os.path.join(tmp, "ann.dxf"), "r", encoding="ascii") as fh:
+            text = fh.read()
+        self.assertIn("%%c", text)
+        self.assertIn("R10", text)
+        self.assertIn("+0.10/-0.20", text)
+
+    def test_aligned_and_angular_and_leader(self):
+        report, tmp = self._build([
+            {"id": "p1", "type": "polyline", "points": [[0, 0], [80, 40]], "closed": False},
+            {"id": "d1", "type": "dim", "kind": "aligned", "a": [0, 0], "b": [80, 40],
+             "offset": 8, "layer": "dim"},
+            {"id": "d2", "type": "dim", "kind": "angular", "center": [0, 0],
+             "radius": 20, "start": 0, "end": 90, "layer": "dim"},
+            {"id": "l1", "type": "leader", "points": [[10, 10], [30, 40], [45, 40]],
+             "text": "DATUM A", "layer": "dim"},
+        ])
+        self.assertTrue(report.ok, report.errors)
+        self.assertGreater(report.stats["entities"], 8)
+        with open(os.path.join(tmp, "ann.dxf"), "r", encoding="ascii") as fh:
+            text = fh.read()
+        self.assertIn("%%d", text)
+        self.assertIn("DATUM A", text)
+
+
+class TestInspect(unittest.TestCase):
+    def test_bracket_report(self):
+        from agentcad.inspect import build as build_inspect
+        doc = doc_of("bracket.solid.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_inspect(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            data = report.stats["report"]
+            self.assertTrue(data["watertight"])
+            self.assertAlmostEqual(data["volume"], 53103.419, delta=1.0)
+            self.assertGreater(data["equivalent_thickness"], 1.0)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "bracket_inspect.json")))
+
+    def test_thin_wall_warning(self):
+        from agentcad.inspect import build as build_inspect
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "thin",
+                        "objects": [{"id": "b", "type": "box", "size": [100, 100, 0.6]}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_inspect(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertIn("INSPECT.THIN_WALL", [w["code"] for w in report.warnings])
+
+    def test_inspect_rejects_draft(self):
+        from agentcad.inspect import build as build_inspect
+        doc = doc_of("plate.draft.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_inspect(doc, out_dir=tmp)
+            self.assertIn("INSPECT.NOT_SOLID", [e["code"] for e in report.errors])
+
+
+class TestImport(unittest.TestCase):
+    def test_plate_roundtrip(self):
+        from agentcad.dxf_import import run as run_import
+        doc = doc_of("plate.draft.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            do_build(doc, out_dir=tmp)
+            out_json = os.path.join(tmp, "round.json")
+            report, imported = run_import(os.path.join(tmp, "plate.dxf"), out_json)
+            self.assertTrue(report.ok, report.errors)
+            # every entity written to the DXF comes back, arrows included
+            built = do_build(doc, out_dir=os.path.join(tmp, "again"))
+            self.assertTrue(built.ok, built.errors)
+            self.assertEqual(report.stats["entities"], built.stats["entities"])
+            rebuilt = Document(imported)
+            report2 = do_build(rebuilt, out_dir=os.path.join(tmp, "rebuilt"))
+            self.assertTrue(report2.ok, report2.errors)
+
+    def test_unsupported_entity_is_a_warning(self):
+        from agentcad.dxf_import import run as run_import
+        raw = ("0\nSECTION\n2\nENTITIES\n0\nDIMENSION\n8\n0\n"
+               "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n0\n0\nENDSEC\n0\nEOF\n")
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "x.dxf")
+            with open(path, "w", encoding="ascii") as fh:
+                fh.write(raw)
+            report, imported = run_import(path, os.path.join(tmp, "x.json"))
+            self.assertTrue(report.ok, report.errors)
+            self.assertIn("IMPORT.UNSUPPORTED", [w["code"] for w in report.warnings])
+            self.assertEqual(report.stats["entities"], 1)
+
+
+class TestTerminal(unittest.TestCase):
+    def test_terminal_in_bom_and_netlist(self):
+        doc = Document({"schema": "agentcad/1", "kind": "ecad", "name": "t", "objects": [
+            {"id": "U1", "type": "device", "part": "P1", "pins": ["1", "2"]},
+            {"id": "X1", "type": "terminal", "part": "TB-2", "pins": ["1", "2"]},
+            {"id": "w1", "type": "wire", "from": "U1.1", "to": "X1.1", "net": "A"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            with open(os.path.join(tmp, "bom.csv"), "r", encoding="utf-8-sig") as fh:
+                self.assertIn("TB-2", fh.read())
+            nets = {n["name"]: set(n["pins"]) for n in report.stats["nets"]}
+            self.assertEqual(nets["A"], {"U1.1", "X1.1"})
+            with open(os.path.join(tmp, "connections.csv"), "r", encoding="utf-8-sig") as fh:
+                self.assertEqual(fh.readline().strip(), "tag,wire,from,to,net")
 
 
 if __name__ == "__main__":

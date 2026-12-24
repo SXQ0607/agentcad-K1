@@ -82,7 +82,7 @@ def validate(doc):
     for obj in doc.objects:
         oid = obj.get("id")
         t = obj.get("type")
-        if t == "device":
+        if t in ("device", "terminal"):
             part = obj.get("part")
             if not part or not isinstance(part, str):
                 rep.error("ECAD.PART_MISSING", "%s needs a part number" % oid, obj=oid, field="part")
@@ -198,7 +198,7 @@ def netlist(doc):
 
     groups = {}
     for obj in doc.objects:
-        if obj.get("type") != "device":
+        if obj.get("type") not in ("device", "terminal"):
             continue
         for pin in obj.get("pins") or []:
             pid = pin if isinstance(pin, str) else (pin.get("id") if isinstance(pin, dict) else None)
@@ -268,7 +268,7 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
         return rep
     os.makedirs(out_dir, exist_ok=True)
 
-    devices = doc.of_type("device")
+    devices = [o for o in doc.objects if o.get("type") in ("device", "terminal")]
     layout = {}
     minx = miny = 1e18
     maxx = maxy = -1e18
@@ -360,11 +360,12 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
 
     if "connections" in formats:
         rows = []
-        for obj in doc.of_type("wire"):
-            rows.append([obj.get("id"), obj.get("from"), obj.get("to"),
+        for i, obj in enumerate(doc.of_type("wire")):
+            tag = obj.get("tag") or ("W%d" % (i + 1))
+            rows.append([tag, obj.get("id"), obj.get("from"), obj.get("to"),
                          obj.get("net") or net_of_pin.get(obj.get("from"), "")])
         path = os.path.join(out_dir, "connections.csv")
-        write_csv(path, ["wire", "from", "to", "net"], rows)
+        write_csv(path, ["tag", "wire", "from", "to", "net"], rows)
         register_file(rep, path, out_dir, "csv")
 
     rep.stats.update({

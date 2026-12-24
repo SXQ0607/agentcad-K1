@@ -1,0 +1,35 @@
+{
+  "schema": "agentcad/1",
+  "kind": "draft",
+  "name": "annotated",
+  "units": "mm",
+  "meta": {
+    "description": "Plate drawing with diameter, radius, linear, aligned and angular dimensions, a leader and tolerances"
+  },
+  "layers": [
+    { "id": "0", "name": "0", "color": "white" },
+    { "id": "outline", "name": "OUTLINE", "color": "black" },
+    { "id": "holes", "name": "HOLES", "color": "red" },
+    { "id": "dims", "name": "DIMS", "color": "blue" }
+  ],
+  "objects": [
+    { "id": "L1", "type": "polyline", "layer": "outline", "closed": true,
+      "points": [[0, 0], [140, 0], [140, 80], [0, 80]] },
+    { "id": "C1", "type": "circle", "layer": "holes", "c": [60, 40], "r": 20 },
+    { "id": "C2", "type": "circle", "layer": "holes", "c": [110, 40], "r": 10 },
+    { "id": "D1", "type": "dim", "kind": "linear", "layer": "dims",
+      "a": [0, 0], "b": [140, 0], "offset": -14 },
+    { "id": "D2", "type": "dim", "kind": "aligned", "layer": "dims",
+      "a": [140, 0], "b": [140, 80], "offset": 22 },
+    { "id": "D3", "type": "dim", "kind": "diameter", "layer": "dims",
+      "target": "C1", "angle": 45, "tol": [0.1, -0.1] },
+    { "id": "D4", "type": "dim", "kind": "radius", "layer": "dims",
+      "target": "C2", "angle": 30 },
+    { "id": "D5", "type": "dim", "kind": "angular", "layer": "dims",
+      "center": [0, 0], "radius": 18, "start": 0, "end": 90 },
+    { "id": "LD1", "type": "leader", "layer": "dims",
+      "points": [[60, 40], [78, 64], [92, 64]], "text": "DATUM A" },
+    { "id": "T1", "type": "text", "layer": "outline", "at": [0, 88],
+      "text": "ANNOTATED PLATE", "height": 5 }
+  ]
+}

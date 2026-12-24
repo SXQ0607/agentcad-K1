@@ -128,6 +128,14 @@ agentcad batch block.tpl.json sizes.csv -o out/batch
 
 新增错误码：`OBJ.PATTERN_INVALID`、`VIEWS.NO_SOLID`、`VIEWS.EMPTY`、`BATCH.PARAM_MISSING`、`BATCH.VARIANT_FAILED`。
 
+## 标注、自检、改图
+
+- 尺寸五种：`kind` = `linear` / `aligned` / `diameter` / `radius` / `angular`。`diameter`、`radius` 用 `target` 引用一个圆或弧；`tol` 支持字符串或 `[上偏差, 下偏差]`。直径与度数在 DXF 里是 `%%c` / `%%d` 控制码，SVG 预览自动转成 Ø / °。
+- 引线用 `leader`（`points` 折线 + `text` + `shoulder`）。
+- 自检：`agentcad inspect FILE -o DIR`，给等效壁厚 2V/S、最小边长、45° 悬垂占比；警告码 `INSPECT.THIN_WALL` / `SMALL_FEATURE` / `OVERHANG`。**交付打印件前先跑这个。**
+- 改图：`agentcad import-dxf FILE -o OUT.json --build`，把别人的 DXF 读成 draft 文档再改，不要照着截图重画。支持 LINE / CIRCLE / ARC / TEXT / POLYLINE / LWPOLYLINE，不支持的类型记 `IMPORT.UNSUPPORTED` 警告。
+- 电气：器件类型多了 `terminal`（端子排）；`wire` 可用 `tag` 指定线号，缺省自动 W1..Wn，`connections.csv` 首列就是 tag。
+
 ## 硬边界（不许诺做不到的）
 
 - `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳

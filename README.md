@@ -177,6 +177,32 @@ agentcad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/bat
 
 Placeholders are `{{name}}`. Numeric placeholders sit unquoted so the substituted JSON stays numeric. Measured in one call: three variants, volumes 19,983 / 60,407 / 133,639 mm³, all watertight.
 
+## Annotation, inspection, import
+
+**Dimensions that carry meaning** - five kinds, not just a linear dim:
+
+```json
+{ "id": "D3", "type": "dim", "kind": "diameter", "target": "C1", "angle": 45, "tol": [0.1, -0.1] }
+```
+
+`linear`, `aligned`, `diameter`, `radius`, `angular`, plus a `leader` object for callouts. Diameter and degree use the AutoCAD control codes `%%c` and `%%d` so they survive DXF; the SVG preview substitutes the real glyphs. Measured on `examples/annotated.draft.json`: 38 entities across 4 layers.
+
+**Inspection before handing a part to a printer**:
+
+```bash
+agentcad inspect examples/bracket.solid.json -o out/inspect
+```
+
+Reports volume, surface area, watertightness, equivalent wall thickness (2V/S), smallest edge and triangle height, and the share of surface beyond the 45 degree overhang limit, with warnings `INSPECT.THIN_WALL`, `INSPECT.SMALL_FEATURE`, `INSPECT.OVERHANG`. Measured on the bracket: 5.22 mm equivalent thickness, 2.9% overhang.
+
+**Editing someone else's drawing**:
+
+```bash
+agentcad import-dxf old.dxf -o old.draft.json --build
+```
+
+Reads the R12 subset (LINE, CIRCLE, ARC, TEXT, POLYLINE/VERTEX, LWPOLYLINE) into the same JSON you already know how to edit. Round trip verified on the plate example: every entity comes back.
+
 ## MCP
 
 ```json

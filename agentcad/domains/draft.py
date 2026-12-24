@@ -100,8 +100,37 @@ def validate(doc):
             if not str(obj.get("text", "")).strip():
                 rep.error("DRAFT.TEXT_EMPTY", "%s.text must not be empty" % oid, obj=oid, field="text")
         elif t == "dim":
-            _pt(rep, obj, "a", oid)
-            _pt(rep, obj, "b", oid)
+            kind = obj.get("kind", "linear")
+            if kind not in ("linear", "aligned", "diameter", "radius", "angular"):
+                rep.error("OBJ.FIELD_RANGE",
+                          "%s.kind must be linear, aligned, diameter, radius or angular" % oid,
+                          obj=oid, field="kind")
+            elif kind in ("linear", "aligned"):
+                _pt(rep, obj, "a", oid)
+                _pt(rep, obj, "b", oid)
+            elif kind in ("diameter", "radius"):
+                target = doc.get(obj.get("target"))
+                if target is None:
+                    rep.error("OBJ.REF_UNKNOWN",
+                              "%s.target must reference a circle" % oid,
+                              obj=oid, field="target")
+                elif target.get("type") not in ("circle", "arc"):
+                    rep.error("OBJ.REF_KIND",
+                              "%s.target must be a circle or arc, not %s" % (oid, target.get("type")),
+                              obj=oid, field="target")
+            else:
+                center = obj.get("center")
+                if not isinstance(center, (list, tuple)) or len(center) != 2:
+                    rep.error("OBJ.FIELD_TYPE", "%s.center must be [x, y]" % oid,
+                              obj=oid, field="center")
+        elif t == "leader":
+            pts = obj.get("points")
+            if not isinstance(pts, list) or len(pts) < 2:
+                rep.error("OBJ.FIELD_TYPE", "%s.points needs at least 2 points" % oid,
+                          obj=oid, field="points")
+            if not str(obj.get("text", "")).strip():
+                rep.error("DRAFT.TEXT_EMPTY", "%s.text must not be empty" % oid,
+                          obj=oid, field="text")
         elif t == "pattern":
             mode = obj.get("mode")
             if mode not in ("linear", "circular"):
@@ -203,6 +232,146 @@ def _pattern_copies(doc, pat):
     return out
 
 
+def _dim_text(obj, value):
+    """Format a measurement, honouring an explicit text or tolerance."""
+    text = obj.get("text")
+    if not text:
+        text = ("%.1f" % value) if abs(value - round(value)) > 1e-6 else ("%.0f" % value)
+    tol = obj.get("tol")
+    if tol:
+        if isinstance(tol, (list, tuple)) and len(tol) == 2:
+            text = "%s %+.2f/%+.2f" % (text, float(tol[0]), float(tol[1]))
+        else:
+            text = "%s %s" % (text, tol)
+    return text
+
+
+def _arrow(at, direction, layer, size=2.0):
+    """Two short strokes forming an arrow head at *at*, pointing along direction."""
+    ax, ay = float(at[0]), float(at[1])
+    dx, dy = direction
+    ln = math.hypot(dx, dy) or 1.0
+    dx, dy = dx / ln, dy / ln
+    nx, ny = -dy, dx
+    out = []
+    for side in (1.0, -1.0):
+        out.append({"type": "LINE", "layer": layer,
+                    "a": [ax, ay],
+                    "b": [ax + dx * size + nx * size * 0.36 * side,
+                          ay + dy * size + ny * size * 0.36 * side]})
+    return out
+
+
+def _dim_entities(doc, obj, layer):
+    """Build the DXF entities for one dimension of any supported kind."""
+    kind = obj.get("kind", "linear")
+    out = []
+
+    def line(a, b):
+        out.append({"type": "LINE", "layer": layer,
+                    "a": [float(a[0]), float(a[1])], "b": [float(b[0]), float(b[1])]})
+
+    def label(at, s, height=3.0, rotation=0.0):
+        out.append({"type": "TEXT", "layer": layer,
+                    "at": [float(at[0]), float(at[1])], "text": s,
+                    "height": height, "rotation": rotation})
+
+    off = float(obj.get("offset", 10.0))
+
+    if kind in ("linear", "aligned"):
+        a = [float(obj["a"][0]), float(obj["a"][1])]
+        b = [float(obj["b"][0]), float(obj["b"][1])]
+        if kind == "linear":
+            if abs(b[0] - a[0]) >= abs(b[1] - a[1]):
+                y = a[1] + off
+                p1, p2 = [a[0], y], [b[0], y]
+                value = abs(b[0] - a[0])
+            else:
+                x = a[0] + off
+                p1, p2 = [x, a[1]], [x, b[1]]
+                value = abs(b[1] - a[1])
+            rot = 0.0
+        else:
+            dx, dy = b[0] - a[0], b[1] - a[1]
+            ln = math.hypot(dx, dy) or 1.0
+            ux, uy = dx / ln, dy / ln
+            nx, ny = -uy, ux
+            p1 = [a[0] + nx * off, a[1] + ny * off]
+            p2 = [b[0] + nx * off, b[1] + ny * off]
+            value = ln
+            rot = math.degrees(math.atan2(uy, ux))
+        line(a, p1)
+        line(b, p2)
+        line(p1, p2)
+        out.extend(_arrow(p1, (p2[0] - p1[0], p2[1] - p1[1]), layer))
+        out.extend(_arrow(p2, (p1[0] - p2[0], p1[1] - p2[1]), layer))
+        mid = [(p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0]
+        if kind == "linear":
+            mid[1] += 1.5
+        else:
+            rad = math.radians(rot + 90.0)
+            mid[0] += math.cos(rad) * 1.5
+            mid[1] += math.sin(rad) * 1.5
+        label(mid, _dim_text(obj, value), rotation=rot if kind == "aligned" else 0.0)
+
+    elif kind in ("diameter", "radius"):
+        target = doc.get(obj.get("target"))
+        if target is None or "c" not in target:
+            return out
+        c = [float(target["c"][0]), float(target["c"][1])]
+        r = float(target.get("r", 0.0))
+        ang = math.radians(float(obj.get("angle", 45.0)))
+        ux, uy = math.cos(ang), math.sin(ang)
+        if kind == "diameter":
+            p1 = [c[0] - ux * r, c[1] - uy * r]
+            p2 = [c[0] + ux * r, c[1] + uy * r]
+            line(p1, p2)
+            out.extend(_arrow(p1, (ux, uy), layer))
+            out.extend(_arrow(p2, (-ux, -uy), layer))
+            label([p2[0] + ux * 2.0, p2[1] + uy * 2.0], "%%c" + _dim_text(obj, r * 2.0))
+        else:
+            p2 = [c[0] + ux * r, c[1] + uy * r]
+            line(c, p2)
+            out.extend(_arrow(p2, (-ux, -uy), layer))
+            label([c[0] + ux * r * 0.55 + 1.2, c[1] + uy * r * 0.55 + 1.8],
+                  "R" + _dim_text(obj, r))
+
+    elif kind == "angular":
+        center = obj.get("center") or [0.0, 0.0]
+        c = [float(center[0]), float(center[1])]
+        r = float(obj.get("radius", 20.0))
+        s = float(obj.get("start", 0.0))
+        e = float(obj.get("end", 90.0))
+        out.append({"type": "ARC", "layer": layer, "c": c, "r": r, "start": s, "end": e})
+        for edge in (s, e):
+            rad = math.radians(edge)
+            line(c, [c[0] + r * 1.18 * math.cos(rad), c[1] + r * 1.18 * math.sin(rad)])
+        midang = math.radians((s + e) / 2.0)
+        label([c[0] + r * 1.28 * math.cos(midang), c[1] + r * 1.28 * math.sin(midang)],
+              _dim_text(obj, abs(e - s)) + "%%d")
+
+    return out
+
+
+def _leader_entities(obj, layer):
+    """Polyline leader with a horizontal shoulder and text."""
+    out = []
+    pts = obj.get("points") or []
+    if len(pts) < 2:
+        return out
+    pts = [[float(p[0]), float(p[1])] for p in pts]
+    for i in range(len(pts) - 1):
+        out.append({"type": "LINE", "layer": layer, "a": pts[i], "b": pts[i + 1]})
+    side = 1.0 if float(obj.get("side", 1.0)) >= 0 else -1.0
+    last = pts[-1]
+    shoulder = [last[0] + side * float(obj.get("shoulder", 8.0)), last[1]]
+    out.append({"type": "LINE", "layer": layer, "a": last, "b": shoulder})
+    out.append({"type": "TEXT", "layer": layer,
+                "at": [shoulder[0] + side * 0.8, shoulder[1] + 1.0],
+                "text": str(obj.get("text", "")),
+                "height": float(obj.get("height", 3.0)), "rotation": 0.0})
+    return out
+
 def entities(doc):
     """Flatten objects into DXF entities plus extents."""
     ents = []
@@ -256,31 +425,21 @@ def entities(doc):
             note_point(at)
             note_point((at[0] + max(1.0, len(str(obj["text"])) * h * 0.65), at[1] + h))
         elif t == "dim":
-            a, b = obj["a"], obj["b"]
-            off = float(obj.get("offset", 10.0))
-            horizontal = abs(b[0] - a[0]) >= abs(b[1] - a[1])
-            if horizontal:
-                y = a[1] + off
-                p1, p2 = (a[0], y), (b[0], y)
-                ents.append({"type": "LINE", "layer": layer, "a": a, "b": p1})
-                ents.append({"type": "LINE", "layer": layer, "a": b, "b": p2})
-            else:
-                x = a[0] + off
-                p1, p2 = (x, a[1]), (x, b[1])
-                ents.append({"type": "LINE", "layer": layer, "a": a, "b": p1})
-                ents.append({"type": "LINE", "layer": layer, "a": b, "b": p2})
-            ents.append({"type": "LINE", "layer": layer, "a": p1, "b": p2})
-            for tick in (p1, p2):
-                ents.append({"type": "LINE", "layer": layer,
-                             "a": (tick[0] - 1.0, tick[1] - 1.0),
-                             "b": (tick[0] + 1.0, tick[1] + 1.0)})
-            span = math.hypot(b[0] - a[0], b[1] - a[1])
-            label = obj.get("text") or ("%.1f" % span)
-            mid = ((p1[0] + p2[0]) / 2.0, (p1[1] + p2[1]) / 2.0 + 1.5)
-            ents.append({"type": "TEXT", "layer": layer, "at": mid, "text": label,
-                         "height": 3.0, "rotation": 0.0})
-            for pt in (p1, p2, mid):
-                note_point(pt)
+            for ent in _dim_entities(doc, obj, layer):
+                ents.append(ent)
+                if ent["type"] == "LINE":
+                    note_point(ent["a"]); note_point(ent["b"])
+                elif ent["type"] == "ARC":
+                    note_point(ent["c"])
+                elif ent["type"] == "TEXT":
+                    note_point(ent["at"])
+        elif t == "leader":
+            for ent in _leader_entities(obj, layer):
+                ents.append(ent)
+                if ent["type"] == "LINE":
+                    note_point(ent["a"]); note_point(ent["b"])
+                elif ent["type"] == "TEXT":
+                    note_point(ent["at"])
 
     if not xs:
         return ents, (0.0, 0.0, 100.0, 60.0)
@@ -318,7 +477,8 @@ def build(doc, out_dir, formats=("dxf", "svg", "bounds")):
             elif kind == "ARC":
                 canvas.arc(ent["c"], ent["r"], ent["start"], ent["end"], color=color, width=0.4)
             elif kind == "TEXT":
-                canvas.text(ent["at"], ent["text"], height=ent.get("height", 2.5),
+                glyph = str(ent["text"]).replace("%%c", "Ø").replace("%%d", "°")
+                canvas.text(ent["at"], glyph, height=ent.get("height", 2.5),
                             color=color, rotation=ent.get("rotation", 0.0))
         path = os.path.join(out_dir, safe_name(doc.name) + "_preview.svg")
         canvas.save(path)

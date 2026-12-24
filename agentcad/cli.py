@@ -122,6 +122,40 @@ def cmd_batch(args):
     return EXIT_OK if report.ok else EXIT_FAIL
 
 
+def cmd_inspect(args):
+    doc = _load(args.file)
+    if doc is None:
+        return EXIT_FAIL
+    from .inspect import build as build_inspect
+    out_dir = args.out or os.path.join("out", (doc.name or "inspect") + "_inspect")
+    report = build_inspect(doc, out_dir=out_dir, part=args.part)
+    payload = report.to_dict()
+    payload["kind"] = "inspect"
+    payload["name"] = doc.name
+    payload["out_dir"] = os.path.abspath(out_dir)
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
+def cmd_import_dxf(args):
+    from .dxf_import import run as run_import
+    out_json = args.out or (os.path.splitext(os.path.basename(args.file))[0] + ".draft.json")
+    report, imported = run_import(args.file, out_json)
+    payload = report.to_dict()
+    payload["kind"] = "import-dxf"
+    payload["out"] = os.path.abspath(out_json)
+    if imported is not None and args.build:
+        from .build import build as build_document
+        from .model import Document
+        doc = Document(imported)
+        built = build_document(doc, out_dir=os.path.join("out", doc.name))
+        payload["build"] = built.to_dict()
+        if not built.ok:
+            payload["ok"] = False
+    _emit(payload)
+    return EXIT_OK if payload.get("ok") else EXIT_FAIL
+
+
 def cmd_mcp(args):
     from .mcp_server import serve
     serve()
@@ -165,6 +199,18 @@ def build_parser():
     p.add_argument("-o", "--out", default=None, help="output directory (default out/batch)")
     p.add_argument("--limit", type=int, default=None, help="only the first N rows")
     p.set_defaults(func=cmd_batch)
+
+    p = sub.add_parser("inspect", help="print-readiness report for a solid")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", default=None, help="output directory")
+    p.add_argument("--part", default=None, help="object id to inspect, default: first root")
+    p.set_defaults(func=cmd_inspect)
+
+    p = sub.add_parser("import-dxf", help="read a DXF into an agentcad draft document")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", default=None, help="output json path")
+    p.add_argument("--build", action="store_true", help="also build the imported document")
+    p.set_defaults(func=cmd_import_dxf)
 
     p = sub.add_parser("mcp", help="run the MCP server on stdio")
     p.set_defaults(func=cmd_mcp)

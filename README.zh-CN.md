@@ -144,6 +144,32 @@ agentcad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/bat
 
 占位符写成 `{{name}}`；数字占位符不要加引号，替换后才是数字。实测一次调用出三个变体，体积 19,983 / 60,407 / 133,639 mm³，全部水密。
 
+## 标注、自检、改图
+
+**有含义的尺寸** - 五种，不只是线性标注：
+
+```json
+{ "id": "D3", "type": "dim", "kind": "diameter", "target": "C1", "angle": 45, "tol": [0.1, -0.1] }
+```
+
+`linear`、`aligned`、`diameter`、`radius`、`angular`，再加 `leader` 引线。直径与度数在 DXF 里用 AutoCAD 控制码 `%%c` / `%%d`，SVG 预览会换成真正的 Ø 与 °。实测 `examples/annotated.draft.json`：4 个图层共 38 个实体。
+
+**交付打印前先自检**：
+
+```bash
+agentcad inspect examples/bracket.solid.json -o out/inspect
+```
+
+输出体积、表面积、是否水密、等效壁厚（2V/S）、最小边长与三角高、45° 悬垂面积占比，并给 `INSPECT.THIN_WALL` / `SMALL_FEATURE` / `OVERHANG` 警告。实测 bracket：等效壁厚 5.22mm、悬垂占比 2.9%。
+
+**改别人的图纸**：
+
+```bash
+agentcad import-dxf old.dxf -o old.draft.json --build
+```
+
+读入 R12 子集（LINE、CIRCLE、ARC、TEXT、POLYLINE/VERTEX、LWPOLYLINE），转成你熟悉的那套 JSON。在 plate 示例上验证过往返：每个实体都能回来。
+
 ## MCP 接入
 
 ```json
