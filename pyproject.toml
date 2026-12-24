@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "agentcad-ai"
-version = "0.9.1"
+version = "0.9.2"
 description = "AI-native engineering toolkit: declarative 3D modelling, electrical schematics and 2D drafting, exposed over MCP and a non-interactive CLI."
 readme = "README.md"
 requires-python = ">=3.9"
@@ -22,7 +22,7 @@ classifiers = [
 agentcad = "agentcad.cli:main"
 
 [project.urls]
-Homepage = "https://github.com/SXQ0607/K1"
+Homepage = "https://github.com/SXQ0607/agentcad-K1"
 
 [tool.setuptools.packages.find]
 include = ["agentcad*"]

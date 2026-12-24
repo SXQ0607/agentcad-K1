@@ -88,9 +88,9 @@ Every command prints one JSON object and exits 0 (ok), 1 (errors) or 2 (bad usag
 
 ## Install and run it yourself
 
-> **Repository name.** The repository is `SXQ0607/K1` for historical
-> reasons; the package it ships is `agentcad`. The clone command above uses the
-> repository name, the import name is the package name.
+> **Two names, one project.** The repository is `agentcad-K1`, the package it
+> ships is `agentcad`, and the PyPI distribution is `agentcad-ai`. Clone
+> with the repository name, import with the package name.
 
 > **Distribution name.** The PyPI name `agentcad` belongs to another project.
 > This one is packaged as `agentcad-ai` and is not published yet; install it
@@ -103,7 +103,7 @@ ways in.
 **1. Run it straight from a clone** - no install step at all:
 
 ```bash
-git clone https://github.com/SXQ0607/K1.git
+git clone https://github.com/SXQ0607/agentcad-K1.git
 cd K1
 python -m agentcad.cli --version
 python -m agentcad.cli validate examples/bracket.solid.json

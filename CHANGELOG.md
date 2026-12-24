@@ -1,5 +1,12 @@
 # Changelog
 
+## 0.9.2
+
+- docs: every repository URL now points at `SXQ0607/agentcad-K1` - the repository
+  was renamed, while the clone commands and the packaging homepage still said K1
+- release: first tagged release, so downloads have a release page and notes instead of
+  a bare file list
+
 ## 0.9.1
 
 - diagnostics: the dictionary covered 55 of the 62 emitted codes; the missing

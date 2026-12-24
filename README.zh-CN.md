@@ -92,7 +92,7 @@ agentcad mcp                      # 启动 stdio MCP server
 **1. 克隆后直接跑**，不安装：
 
 ```bash
-git clone https://github.com/SXQ0607/K1.git
+git clone https://github.com/SXQ0607/agentcad-K1.git
 cd K1
 python -m agentcad.cli --version
 python -m agentcad.cli validate examples/bracket.solid.json
