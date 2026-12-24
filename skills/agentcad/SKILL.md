@@ -1,6 +1,6 @@
 ---
 name: agentcad
-description: AI 原生的工程工具链。用声明式 JSON 做参数化三维建模（输出 STL/OBJ）、电气原理图与网表/BOM（输出 SVG/CSV）、二维工程图（输出 DXF R12），全程结构化诊断。当用户要建模零件、出工程图、画电气原理图、批量生成能被 CAD 打开的文件，或要校验/修复 agentcad 文档时使用。不适用于需要 B-rep 精确几何、STEP 交换、自由曲面雕刻或完整 GB/ISO 标注体系的场景。
+description: AI 原生的工程工具链。声明式 JSON 做参数化三维建模（输出 STL/OBJ/STEP AP214）、电气原理图与网表/BOM（输出 SVG/CSV）、二维工程图（DXF R12 + SVG），全程结构化诊断，另有非交互 CLI 与 MCP 接口。当用户要建模零件、挖孔与布尔、导入或导出 STEP、出工程图、画电气原理图、批量出图，或校验/修复 agentcad 文档时使用。边界是 STEP 读取仅限本项目子集（无 TRIMMED_CURVE、B_SPLINE、装配），倒角仅阶段 A（无半径倒圆），DXF 标注为线条加文字而非原生 DIMENSION。
 ---
 
 # agentcad
