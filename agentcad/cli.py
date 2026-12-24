@@ -152,6 +152,35 @@ def cmd_step(args):
     return EXIT_OK if report.ok else EXIT_FAIL
 
 
+def cmd_import_step(args):
+    import json as _json
+    from .step_import import load, to_document
+    try:
+        model = load(args.file)
+    except (OSError, UnicodeDecodeError) as error:
+        _emit({"ok": False, "kind": "import-step", "error": str(error)})
+        return EXIT_FAIL
+    payload = model.summary()
+    payload["kind"] = "import-step"
+    if args.out:
+        document = to_document(model)
+        if document is None:
+            payload["ok"] = False
+            payload["error"] = ("b-rep was read but no single primitive could be "
+                                "rebuilt; counts above tell you what the file holds")
+            _emit(payload)
+            return EXIT_FAIL
+        folder = os.path.dirname(os.path.abspath(args.out))
+        if folder and not os.path.isdir(folder):
+            os.makedirs(folder, exist_ok=True)
+        with open(args.out, "w", encoding="utf-8", newline="\n") as handle:
+            handle.write(_json.dumps(document, indent=2, ensure_ascii=False) + "\n")
+        payload["out"] = os.path.abspath(args.out)
+        payload["objects"] = document["objects"]
+    _emit(payload)
+    return EXIT_OK if payload["ok"] else EXIT_FAIL
+
+
 def cmd_import_dxf(args):
     from .dxf_import import run as run_import
     out_json = args.out or (os.path.splitext(os.path.basename(args.file))[0] + ".draft.json")
@@ -220,6 +249,12 @@ def build_parser():
     p.add_argument("-o", "--out", default=None, help="output directory")
     p.add_argument("--part", default=None, help="object id to inspect, default: first root")
     p.set_defaults(func=cmd_inspect)
+
+    p = sub.add_parser("import-step", help="read a STEP AP214 b-rep into a summary")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", default=None,
+                   help="write a primitive .solid.json when the shape allows it")
+    p.set_defaults(func=cmd_import_step)
 
     p = sub.add_parser("import-dxf", help="read a DXF into an agentcad draft document")
     p.add_argument("file")

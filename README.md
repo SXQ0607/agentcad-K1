@@ -86,6 +86,69 @@ agentcad mcp                     # stdio MCP server
 
 Every command prints one JSON object and exits 0 (ok), 1 (errors) or 2 (bad usage). Nothing prompts, nothing colours, nothing waits for a keypress.
 
+## Install and run it yourself
+
+Zero dependencies, Python 3.9 or newer, nothing to compile. Pick one of four
+ways in.
+
+**1. Run it straight from a clone** - no install step at all:
+
+```bash
+git clone https://github.com/SXQ0607/K1.git
+cd K1
+python -m agentcad.cli --version
+python -m agentcad.cli validate examples/bracket.solid.json
+python -m agentcad.cli build examples/bracket.solid.json -o out/bracket
+```
+
+**2. Install it as a command** - gives you `agentcad` on PATH:
+
+```bash
+cd K1
+pip install -e .
+agentcad --version
+agentcad build examples/boolean.solid.json -o out/cut --formats stl,obj,step
+```
+
+**3. Call it from Python** - the same code, no process spawn:
+
+```python
+from agentcad import load
+from agentcad.build import build
+
+doc = load("examples/bracket.solid.json")
+report = build(doc, out_dir="out/bracket")
+print(report.ok, [f["path"] for f in report.files])
+```
+
+**4. Plug it into an MCP client** - the server speaks stdio, four tools:
+
+```json
+{
+  "mcpServers": {
+    "agentcad": {
+      "command": "agentcad",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+On Windows without the console script, use
+`{"command": "python", "args": ["-m", "agentcad.cli", "mcp"]}`.
+
+What to check after install:
+
+| Command | Expect |
+| --- | --- |
+| `agentcad --version` | prints the version, exits 0 |
+| `agentcad validate examples/bracket.solid.json` | JSON with `ok: true` |
+| `agentcad describe` | the full object and field listing |
+| `agentcad schema` | one JSON Schema for the document |
+
+Every command prints one JSON object and uses exit code 0 (ok), 1 (validation
+failed) or 2 (usage error). No prompts, no TTY, nothing to click.
+
 ## The document
 
 ```json

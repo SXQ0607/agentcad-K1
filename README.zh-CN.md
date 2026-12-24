@@ -81,6 +81,68 @@ agentcad mcp                      # 启动 stdio MCP server
 
 每条命令只打印一个 JSON 对象，退出码 0 成功 / 1 有错误 / 2 用法错误。不弹提示、不上色、不等按键。
 
+## 下载与调用
+
+零第三方依赖，Python 3.9 或更新，不用编译。四种用法，按需要挑一种。
+
+**1. 克隆后直接跑**，不安装：
+
+```bash
+git clone https://github.com/SXQ0607/K1.git
+cd K1
+python -m agentcad.cli --version
+python -m agentcad.cli validate examples/bracket.solid.json
+python -m agentcad.cli build examples/bracket.solid.json -o out/bracket
+```
+
+**2. 装成命令**，之后直接敲 `agentcad`：
+
+```bash
+cd K1
+pip install -e .
+agentcad --version
+agentcad build examples/boolean.solid.json -o out/cut --formats stl,obj,step
+```
+
+**3. 作为库调用**，不起子进程：
+
+```python
+from agentcad import load
+from agentcad.build import build
+
+doc = load("examples/bracket.solid.json")
+report = build(doc, out_dir="out/bracket")
+print(report.ok, [f["path"] for f in report.files])
+```
+
+**4. 接进 MCP 客户端**，服务端走 stdio，提供四个工具：
+
+```json
+{
+  "mcpServers": {
+    "agentcad": {
+      "command": "agentcad",
+      "args": ["mcp"]
+    }
+  }
+}
+```
+
+Windows 上若没有控制台脚本，改用
+`{"command": "python", "args": ["-m", "agentcad.cli", "mcp"]}`。
+
+装完自查：
+
+| 命令 | 期望 |
+| --- | --- |
+| `agentcad --version` | 打印版本，退出码 0 |
+| `agentcad validate examples/bracket.solid.json` | 返回 `ok: true` 的 JSON |
+| `agentcad describe` | 完整对象与字段清单 |
+| `agentcad schema` | 文档的 JSON Schema |
+
+所有命令只输出一个 JSON 对象，退出码 0（成功）/ 1（校验失败）/ 2（用法错误）。
+没有交互提问，不需要终端，也没有要点的按钮。
+
 ## 文档格式
 
 ```json

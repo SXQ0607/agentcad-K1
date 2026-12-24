@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.7.0
+
+- step-import: reader for the subset this project writes - two-pass id table,
+  lazy resolution, b-rep kept intact (no flattening to triangles)
+- step-import: `to_document` rebuilds a cylinder or cone when the b-rep is
+  unambiguous; a faceted box returns None instead of inventing a primitive
+- cli: `agentcad import-step FILE [-o out.solid.json]`, reports counts, curves,
+  surfaces and problems
+- docs/ROUNDING.md: section 6, seven detailed difficulties (edge chains, offset
+  section, vertex blends, tool ends, short edges, degeneration, ordering)
+- README: install-and-run section in both languages, four ways in
+- tests 67 -> 71
+
 ## 0.6.0
 
 - step: analytic writer - `CYLINDRICAL_SURFACE` / `CONICAL_SURFACE` / `CIRCLE`

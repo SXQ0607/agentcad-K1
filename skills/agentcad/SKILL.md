@@ -175,6 +175,15 @@ agentcad batch block.tpl.json sizes.csv -o out/batch
 - 报里的 `surface` 字段说明走了哪条路，`counts` 给出各类实体数量。
 - 导入与装配、倒角的方案见 `docs/STEP-IMPORT.md` 与 `docs/ROUNDING.md`（均为方案，未实现）。
 
+## STEP 读取（第一步）
+
+`agentcad import-step FILE [-o out.solid.json]`
+
+- 读自己写出的子集：PLANE / CYLINDRICAL_SURFACE / CONICAL_SURFACE / CIRCLE / LINE / EDGE_LOOP / CLOSED_SHELL。
+- 输出 `counts`（顶点/边/面/壳体/曲面种类）与 `problems`（未闭合、单位换算、跳过面、圆弧歧义）。
+- 只有单圆柱或单圆锥能回推成 `.solid.json`；分面件只做统计，不硬造原语（返回 ok:false 并说明）。
+- 用途首先是自检 round-trip；通用 CAD 文件（TRIMMED_CURVE、B_SPLINE、装配）还不支持。
+
 ## 硬边界（不许诺做不到的）
 
 - `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳

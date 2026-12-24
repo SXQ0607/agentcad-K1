@@ -95,3 +95,98 @@ from `inspect`, which must therefore start reporting stable edge labels
 
 The last row is the practical trick: union all tools first, then one subtract.
 That turns N booleans into two, at the cost of a bigger tool mesh.
+
+## 6. Detailed technical difficulties
+
+Five things break a fillet that a boolean never has to face. Each one is listed
+as symptom - test - treatment, because the symptom is what a user reports and
+the test is what tells you which of the five you are looking at.
+
+### 6.1 Edge chains
+
+A rounded box corner is one visual edge but two or three topological edges, and
+the chain has to be found before any geometry moves.
+
+- **Symptom**: the fillet stops in the middle of a straight edge.
+- **Test**: walk the edge graph from a vertex; two edges belong to one chain when
+  the dihedral angle between their faces is under 0.5 degrees and they share a
+  vertex of degree 2. A vertex of degree 3 or more ends the chain.
+- **Treatment**: fillet whole chains, never single edges. If a chain will not
+  close, refuse with `ROUND.CHAIN_OPEN` rather than produce a half-round edge.
+
+### 6.2 Offset surfaces and the wedge section
+
+The tool has to sit exactly R from both faces. For two planes meeting at an
+interior angle theta, the fillet centre lies on the bisector at distance
+
+```
+d = R / sin(theta / 2)      # from the edge, measured in the bisector plane
+```
+
+| theta | d / R | notes |
+| --- | --- | --- |
+| 90 deg | 1.414 | the familiar R*sqrt(2) |
+| 60 deg | 2.000 | the tool reaches twice as far as a right corner |
+| 120 deg | 1.155 | shallow corner, tool must be small |
+
+- **Symptom**: a step left in the fillet on shallow corners, or a gouge on sharp
+  ones.
+- **Test**: compare the removal volume against the analytic value
+  `R^2 * (1/tan(theta/2) - (pi - theta)/2)` per unit length.
+- **Treatment**: build the section from theta every time. A hard-coded 45 degree
+  section is correct only at 90 degrees.
+
+### 6.3 Vertex blends
+
+Three filleted edges meeting at one vertex leave a triangular hole. On a convex
+corner the patch is a spherical triangle; on a concave one it is a saddle.
+
+- **Symptom**: every edge used twice except near corners - the mesh looks closed
+  but `Brep.manifold()` returns False.
+- **Test**: find the centre as the intersection of the three offset planes
+  (distance R from each face). If that point exists and is at distance R from the
+  vertex, the corner is blendable.
+- **Treatment**: a sphere of radius R at that centre, trimmed by the three faces.
+  For a faceted pipeline, an 8x8 patch is enough at R < 10 mm.
+- **Failure case**: the offset planes do not meet (parallel faces) - report
+  `ROUND.CORNER_UNRESOLVED` and leave the corner sharp instead of guessing.
+
+### 6.4 Tool ends
+
+A flat-ended wedge cuts into the neighbouring face where the edge stops.
+
+- **Symptom**: a notch R deep beyond the end of the edge.
+- **Test**: subtract the tool from the part and check the volume against the
+  expected removal, end effects included.
+- **Treatment**: shorten the tool by R at both ends and close each end with a
+  quarter sphere of radius R. Two extra booleans per edge, and the only way the
+  corner stays clean.
+
+### 6.5 Short edges and neighbouring fillets
+
+When the edge is shorter than the section needs, two fillets eat each other.
+
+- **Symptom**: a lens-shaped sliver, or a fillet that vanished.
+- **Test**: the section needs `2 * R / tan(theta / 2)` of edge length. If the
+  edge is shorter, the two fillets overlap by construction.
+- **Treatment**: either refuse with `ROUND.EDGE_TOO_SHORT` (honest, cheap) or
+  blend the two arcs into one variable-radius arc (a later milestone). Do not
+  silently clamp the radius: that is how drawings stop matching parts.
+
+### 6.6 Numerical degeneration
+
+- **Tangent faces** (theta near 180 deg): the wedge becomes a sliver thinner than
+  the 1e-7 mm boolean tolerance, and the boolean loses the face.
+- **Test**: section area < 1e-6 mm2, or theta outside [15, 165] deg.
+- **Treatment**: reject with `ROUND.DEGENERATE`, and keep the minimum radius at
+  0.05 mm so the tool is never thinner than the tolerance.
+
+### 6.7 Order of operations
+
+Two adjacent fillets must be cut with both tools at once.
+
+- **Symptom**: the second cut shaves the arc the first one just made.
+- **Test**: run the two orders and compare volumes; a difference above 0.5%
+  means the operations do not commute and the batch form is required.
+- **Treatment**: union all tools first, then a single subtract. That is also the
+  performance trick: N edges cost two booleans, not 2N.

@@ -787,5 +787,71 @@ class TestAnalyticStep(unittest.TestCase):
             self.assertEqual(report.stats["parts"][0]["surface"], "polyhedral")
 
 
+
+
+class TestStepImport(unittest.TestCase):
+    def test_reads_own_analytic_cylinder(self):
+        from agentcad import analytic_brep
+        from agentcad.exporters.step import write_step_analytic
+        from agentcad.step_import import load, to_document
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "pin.step")
+            write_step_analytic(path, analytic_brep.cylinder(12, 40), name="pin")
+            model = load(path)
+            counts = model.summary()["counts"]
+            self.assertEqual(counts["faces"], 3)
+            self.assertEqual(counts["curves"], {"circle": 2, "line": 1})
+            self.assertEqual(counts["surfaces"], {"cylinder": 1, "plane": 2})
+            self.assertEqual(counts["solids"], 1)
+            document = to_document(model)
+            self.assertIsNotNone(document)
+            body = document["objects"][0]
+            self.assertEqual(body["type"], "cylinder")
+            self.assertAlmostEqual(body["radius"], 12.0, places=6)
+            self.assertAlmostEqual(body["height"], 40.0, places=6)
+            self.assertAlmostEqual(body["z0"], 0.0, places=6)
+
+    def test_reads_own_faceted_box_without_inventing_a_primitive(self):
+        from agentcad import geom
+        from agentcad.brep import Brep
+        from agentcad.exporters.step import write_step
+        from agentcad.step_import import load, to_document
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "box.step")
+            write_step(path, Brep.from_mesh(geom.box(30, 20, 10)), name="box")
+            model = load(path)
+            counts = model.summary()["counts"]
+            self.assertEqual(counts["faces"], 6)
+            self.assertEqual(counts["edges"], 12)
+            self.assertEqual(counts["vertices"], 8)
+            self.assertEqual(counts["surfaces"], {"plane": 6})
+            self.assertIsNone(to_document(model))
+
+    def test_reads_cone_and_recovers_the_top_radius(self):
+        from agentcad import analytic_brep
+        from agentcad.exporters.step import write_step_analytic
+        from agentcad.step_import import load, to_document
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "nozzle.step")
+            write_step_analytic(path, analytic_brep.cone(20, 30, 6), name="nozzle")
+            model = load(path)
+            self.assertEqual(model.summary()["counts"]["surfaces"],
+                             {"cone": 1, "plane": 2})
+            body = to_document(model)["objects"][0]
+            self.assertEqual(body["type"], "cone")
+            self.assertAlmostEqual(body["radius"], 20.0, places=6)
+            self.assertAlmostEqual(body["radius_top"], 6.0, places=3)
+            self.assertAlmostEqual(body["height"], 30.0, places=6)
+
+    def test_garbage_is_reported_not_crashed(self):
+        from agentcad.step_import import StepModel
+        model = StepModel("hello world")
+        summary = model.summary()
+        self.assertFalse(summary["ok"])
+        self.assertTrue(any("ISO-10303-21" in p for p in summary["problems"]))
+        self.assertEqual(summary["counts"]["faces"], 0)
+        self.assertEqual(summary["counts"]["solids"], 0)
+
+
 if __name__ == "__main__":
     unittest.main()

@@ -108,3 +108,14 @@ For draft, declare `layers` at document level before referencing them.
 - STEP import, assemblies and fillets are design documents only
   (`docs/STEP-IMPORT.md`, `docs/ROUNDING.md`). Do not promise them as features.
 
+## 11. Reading STEP back
+
+- `agentcad import-step FILE` prints counts and problems. Read `problems`
+  before trusting `ok`: a shell that is not closed still returns faces.
+- `-o out.json` only succeeds for a single cylinder or cone. A faceted part is
+  reported, never converted into a primitive that was not there.
+- The reader is a self-check for this project's own writer first, a general CAD
+  importer second. TRIMMED_CURVE arcs, B-splines and assemblies are not read yet.
+- Round trip worth running after any writer change: write -> import-step ->
+  compare `counts.surfaces` and `counts.faces` with the original.
+
