@@ -853,5 +853,82 @@ class TestStepImport(unittest.TestCase):
         self.assertEqual(summary["counts"]["solids"], 0)
 
 
+
+
+class TestChamfer(unittest.TestCase):
+    def test_chamfer_takes_the_same_edges_and_scales_with_distance_squared(self):
+        from agentcad import geom, rounding
+        small = geom.box(60, 60, 60)
+        out_small, info = rounding.chamfer(small, 3)
+        big = geom.box(60, 60, 60)
+        out_big, _info = rounding.chamfer(big, 6)
+        removed_small = small.signed_volume() - out_small.signed_volume()
+        removed_big = big.signed_volume() - out_big.signed_volume()
+        self.assertEqual(info["edges"], 12)
+        self.assertEqual(info["concave"], 0)
+        self.assertGreater(removed_small, 2000)
+        self.assertLess(removed_small, 5000)
+        self.assertGreater(removed_big / removed_small, 3.5)
+        self.assertLess(removed_big / removed_small, 4.5)
+
+    def test_round_object_builds_and_keeps_the_bounding_box(self):
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "chamfered",
+                        "units": "mm",
+                        "objects": [
+                            {"id": "block", "type": "box", "size": [100, 100, 100]},
+                            {"id": "chamfered", "type": "round", "target": "block",
+                             "distance": 5},
+                        ]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            volume = report.stats["parts"][0]["mesh"]["volume"]
+            self.assertLess(volume, 1e6)
+            self.assertGreater(volume, 980000)
+            codes = [w["code"] for w in report.warnings]
+            self.assertNotIn("ROUND.EDGE_NOT_CONVEX", codes)
+
+    def test_round_rejects_a_radius(self):
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "fillet",
+                        "units": "mm",
+                        "objects": [
+                            {"id": "block", "type": "box", "size": [10, 10, 10]},
+                            {"id": "r1", "type": "round", "target": "block",
+                             "distance": 1, "mode": "fillet"},
+                        ]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            codes = [e["code"] for e in report.errors]
+            self.assertIn("ROUND.INVALID", codes)
+
+
+class TestStepMesh(unittest.TestCase):
+    def test_analytic_cylinder_triangulates_to_more_than_its_caps(self):
+        from agentcad import analytic_brep, step_mesh
+        from agentcad.exporters.step import write_step_analytic
+        from agentcad.step_import import load
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "pin.step")
+            write_step_analytic(path, analytic_brep.cylinder(12, 40), name="pin")
+            model = load(path)
+            mesh = step_mesh.mesh_of(model)
+            self.assertTrue(mesh.is_watertight())
+            self.assertGreater(len(mesh.tris), 100)
+            self.assertAlmostEqual(mesh.signed_volume(), 18095.57, delta=60.0)
+
+    def test_faceted_box_triangulates_exactly(self):
+        from agentcad import geom, step_mesh
+        from agentcad.brep import Brep
+        from agentcad.exporters.step import write_step
+        from agentcad.step_import import load
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "box.step")
+            write_step(path, Brep.from_mesh(geom.box(30, 20, 10)), name="box")
+            mesh = step_mesh.mesh_of(load(path))
+            self.assertEqual(len(mesh.tris), 12)
+            self.assertAlmostEqual(mesh.signed_volume(), 6000.0, delta=1e-6)
+            self.assertTrue(mesh.is_watertight())
+
+
 if __name__ == "__main__":
     unittest.main()

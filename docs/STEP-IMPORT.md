@@ -1,7 +1,7 @@
 # STEP import and assembly: the plan
 
-Status: design only. Nothing in this document is implemented yet; the writer
-exists (`agentcad step`), the reader does not.
+Status: milestone 1 is implemented (`agentcad/step_import.py` plus
+`step_mesh.py` for triangulation); assemblies, arcs and B-splines are design only.
 
 ## 1. What an import has to produce
 

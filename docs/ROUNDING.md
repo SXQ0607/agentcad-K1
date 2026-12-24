@@ -1,7 +1,8 @@
 # 3D fillets and chamfers: the plan
 
-Status: design only. Not implemented. What follows is the order the work should
-happen in and what each stage can honestly claim.
+Status: stage A (chamfer) is implemented in `agentcad/rounding.py`; stages B and C
+are design only. What follows is the order the work should happen in and what
+each stage can honestly claim.
 
 ## 1. Why this is the last hard layer
 

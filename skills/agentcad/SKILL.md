@@ -184,6 +184,15 @@ agentcad batch block.tpl.json sizes.csv -o out/batch
 - 只有单圆柱或单圆锥能回推成 `.solid.json`；分面件只做统计，不硬造原语（返回 ok:false 并说明）。
 - 用途首先是自检 round-trip；通用 CAD 文件（TRIMMED_CURVE、B_SPLINE、装配）还不支持。
 
+## 导入出实体与倒角
+
+`agentcad import-step FILE --mesh out.stl` 把读到的 b-rep 三角化并写 STL；
+平面走耳切（含孔），圆柱/圆锥按弦高扫掠，容差默认 0.05 mm。
+
+`{"type":"round","target":"block","distance":5}` 对目标的所有凸边倒角（阶段 A）。
+凹边与过短边会给 `ROUND.EDGE_NOT_CONVEX` / `ROUND.EDGE_TOO_SHORT` 警告并跳过；
+`mode: fillet` 尚未实现，会报 `ROUND.INVALID`，不要许愿。
+
 ## 硬边界（不许诺做不到的）
 
 - `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳

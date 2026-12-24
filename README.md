@@ -398,6 +398,10 @@ Two design documents accompany this: `docs/STEP-IMPORT.md` (reader and assembly
 tree, with the entity subset and round-trip acceptance) and `docs/ROUNDING.md`
 (chamfer, fillet, analytic fillet - three stages, each usable alone).
 
+Two more things exist as of 0.8.0: `import-step --mesh` triangulates what the
+reader parsed into an STL, and a `round` object chamfers every convex edge of a
+part (stage A). A radius is still refused rather than approximated.
+
 ## MCP
 
 ```json

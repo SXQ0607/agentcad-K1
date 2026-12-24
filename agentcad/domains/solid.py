@@ -16,13 +16,14 @@ from ..build_util import register_file, safe_name
 
 _ARRAYABLE = {"box", "cylinder", "extrude", "revolve", "sphere", "torus", "prism", "cone",
               "transform", "union"}
-_SHAPES = _ARRAYABLE | {"pattern", "boolean"}
+_SHAPES = _ARRAYABLE | {"pattern", "boolean", "round"}
 
 TARGET_TYPES = {
     "transform": _SHAPES,
     "union": _SHAPES,          # a pattern is a valid part to fuse
     "pattern": _ARRAYABLE,     # arrays of arrays is never intentional
     "boolean": _SHAPES,        # a boolean result can be cut again
+    "round": _SHAPES,          # a chamfered part is still a part
 }
 
 
@@ -293,6 +294,27 @@ def mesh_of(doc, oid, cache=None, stack=None):
                 scale=obj.get("scale"),
             )
             mesh.transform(m)
+        elif t == "round":
+            base = mesh_of(doc, obj.get("target"), cache, stack)
+            if base is None:
+                return None
+            from ..rounding import chamfer
+            try:
+                mesh, info = chamfer(base, obj.get("distance"),
+                                     obj.get("mode", "chamfer"))
+            except ValueError as exc:
+                rep.error("ROUND.INVALID", "%s: %s" % (oid, exc), obj=oid,
+                          hint="mode is chamfer; distance must be positive")
+                return None
+            if info["concave"]:
+                rep.warn("ROUND.EDGE_NOT_CONVEX",
+                         "%s skipped %i concave edge(s)" % (oid, info["concave"]),
+                         obj=oid)
+            for item in info["skipped"]:
+                code = ("ROUND.EDGE_TOO_SHORT"
+                        if item.get("reason") == "EDGE_TOO_SHORT" else "ROUND.DEGENERATE")
+                rep.warn(code, "%s edge %s skipped: %s"
+                         % (oid, item.get("edge"), item.get("reason")), obj=oid)
         elif t == "boolean":
             from .. import csg
             operands = []

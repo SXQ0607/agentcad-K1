@@ -119,3 +119,13 @@ For draft, declare `layers` at document level before referencing them.
 - Round trip worth running after any writer change: write -> import-step ->
   compare `counts.surfaces` and `counts.faces` with the original.
 
+## 12. Chamfers and imported meshes
+
+- `import-step FILE --mesh out.stl` triangulates what was read. Check
+  `watertight` in the report before handing the STL downstream.
+- A chamfer is `{"type":"round","target":"block","distance":5}`: all convex edges,
+  one subtract. `mode: fillet` is refused on purpose - stage B is not written.
+- Read the warnings: `ROUND.EDGE_NOT_CONVEX` (concave edge skipped) and
+  `ROUND.EDGE_TOO_SHORT` (edge shorter than the bevel needs) mean the part is
+  not fully chamfered even though the build succeeded.
+

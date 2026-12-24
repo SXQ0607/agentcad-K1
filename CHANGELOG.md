@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.8.0
+
+- step: `step_mesh` triangulates a b-rep - ear clipping for planes with holes,
+  swept facets for cylinders and cones, chord tolerance 0.05 mm, watertight
+  output; `import-step --mesh` writes an STL straight from a STEP file
+- solid: `round` object, `mode: chamfer` - stage A of docs/ROUNDING.md. Every
+  convex edge, one wedge per edge, tools unioned first then a single subtract;
+  concave and too-short edges are reported, never silently dropped
+- model: `refs_of` recognises `round` targets, so the block no longer builds
+  as a second root
+- docs: ROUNDING and STEP-IMPORT status lines now match what exists
+- tests 71 -> 76
+
 ## 0.7.0
 
 - step-import: reader for the subset this project writes - two-pass id table,

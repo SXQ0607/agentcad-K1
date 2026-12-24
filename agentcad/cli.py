@@ -162,6 +162,24 @@ def cmd_import_step(args):
         return EXIT_FAIL
     payload = model.summary()
     payload["kind"] = "import-step"
+    if args.mesh:
+        from .step_mesh import mesh_of as step_mesh_of
+        from .exporters.mesh import write_stl_binary
+        mesh = step_mesh_of(model)
+        if not mesh.tris:
+            payload["ok"] = False
+            payload["mesh_error"] = "the b-rep triangulated to nothing"
+        else:
+            folder = os.path.dirname(os.path.abspath(args.mesh))
+            if folder and not os.path.isdir(folder):
+                os.makedirs(folder, exist_ok=True)
+            write_stl_binary(args.mesh, mesh, name=os.path.basename(args.mesh))
+            payload["mesh"] = {
+                "path": os.path.abspath(args.mesh),
+                "triangles": len(mesh.tris),
+                "volume": round(mesh.signed_volume(), 6),
+                "watertight": mesh.is_watertight(),
+            }
     if args.out:
         document = to_document(model)
         if document is None:
@@ -254,6 +272,8 @@ def build_parser():
     p.add_argument("file")
     p.add_argument("-o", "--out", default=None,
                    help="write a primitive .solid.json when the shape allows it")
+    p.add_argument("--mesh", default=None,
+                   help="triangulate the b-rep and write an STL")
     p.set_defaults(func=cmd_import_step)
 
     p = sub.add_parser("import-dxf", help="read a DXF into an agentcad draft document")

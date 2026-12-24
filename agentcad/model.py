@@ -66,6 +66,11 @@ SPECS = {
             "required": ["parts"],
             "optional": {"op": "union | subtract | intersect (default union)"},
         },
+        "round": {
+            "desc": "Chamfer every convex edge of a referenced solid (stage A; planar faces only).",
+            "required": ["target", "distance"],
+            "optional": {"mode": "chamfer (default)"},
+        },
         "sphere": {
             "desc": "UV sphere centred on the origin.",
             "required": ["radius"],
@@ -309,7 +314,7 @@ class Document:
         """Ids this object depends on."""
         type_name = obj.get("type")
         out = []
-        if type_name == "transform":
+        if type_name in ("transform", "round"):
             if obj.get("target"):
                 out.append(obj["target"])
         elif type_name in ("union", "boolean"):

@@ -349,6 +349,9 @@ agentcad step FILE -o out/step --surface faceted  # 强制分面
 另附两份方案文档：`docs/STEP-IMPORT.md`（读取器与装配树，含实体子集与
 round-trip 验收）与 `docs/ROUNDING.md`（倒角、倒圆、解析倒圆三段，各自可独立使用）。
 
+0.8.0 起还多了两件事：`import-step --mesh` 把读到的 b-rep 三角化成 STL；
+`round` 对象给零件的所有凸边倒角（阶段 A）。半径倒圆仍是拒绝而不是近似。
+
 ## MCP 接入
 
 ```json
