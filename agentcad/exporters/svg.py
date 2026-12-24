@@ -79,7 +79,8 @@ class SvgCanvas:
         )
 
     def rect(self, c, w, h, color="#111111", width=0.35, fill="none"):
-        p = self.pt(*c)
+        # c is the lower-left corner in CAD space, SVG grows downwards
+        p = self.pt(c[0], c[1] + float(h))
         pw = float(w) * self.scale
         ph = float(h) * self.scale
         self.parts.append(

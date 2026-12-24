@@ -1,0 +1,119 @@
+---
+name: agentcad
+description: AI 原生的工程工具链。用声明式 JSON 做参数化三维建模（输出 STL/OBJ）、电气原理图与网表/BOM（输出 SVG/CSV）、二维工程图（输出 DXF R12），全程结构化诊断。当用户要建模零件、出工程图、画电气原理图、批量生成能被 CAD 打开的文件，或要校验/修复 agentcad 文档时使用。不适用于需要 B-rep 精确几何、STEP 交换、自由曲面雕刻或完整 GB/ISO 标注体系的场景。
+---
+
+# agentcad
+
+一段 JSON 描述设计，直接出真实文件：**不开 GUI、不点坐标、不截图、不碰顶点索引**。
+
+这是给智能体用的 CAD 类能力层，不是给人看着点点点的软件。
+
+## 第一步：确认能不能跑
+
+```bash
+agentcad --version || python -m agentcad.cli --version
+```
+
+- 打印出版本 → 后面都用 `agentcad`
+- 报 `ModuleNotFoundError` → 让用户 `pip install -e <仓库路径>`，或临时用
+  `PYTHONPATH=<仓库路径> python -m agentcad.cli`
+- **不要自己装第三方依赖**：这个包是纯标准库，跑不起来通常是没在仓库目录或没装
+
+## 第二步：先问能力，别猜字段
+
+```bash
+agentcad describe
+```
+
+一次拿到：三个 kind、全部对象类型、必填/可选字段、单位表、输出格式、全部诊断码。
+**字段名一律以它返回的为准**，不要凭印象写 `width`、`dimensions` 这类猜测字段——未知字段会被忽略，未知类型直接报 `OBJ.TYPE_UNKNOWN`。
+
+## 第三步：写文档
+
+```json
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "bracket",
+  "units": "mm",
+  "objects": [
+    { "id": "plate", "type": "extrude", "height": 6,
+      "profile": { "outer": [[0,0],[120,0],[120,60],[0,60]],
+                   "holes": [[[11.8,15],[18.2,15],[18.2,21.2],[11.8,21.2]]] } },
+    { "id": "boss", "type": "cylinder", "radius": 15, "height": 18, "inner_radius": 6 },
+    { "id": "pose", "type": "transform", "target": "boss", "translate": [60, 30, 6] },
+    { "id": "bracket", "type": "union", "parts": ["plate", "pose"] }
+  ]
+}
+```
+
+三条硬规则：
+
+1. **对象是平表，引用只认 id**。不要嵌套树，不要用序号。
+2. **追加，不要重写**。加一个孔就加一个对象并引用它，别把整份文档重新生成。
+3. 单位在文档头声明一次（`mm`/`in`/`cm` 等），内部统一换算成毫米。
+
+## 三个领域速查
+
+| kind | 对象类型 | 产物 |
+|---|---|---|
+| `solid` | `box` `cylinder` `extrude`(带孔) `revolve` `transform` `union` | 二进制 STL、OBJ、manifest |
+| `ecad` | `device`(含 pins) `wire` `note` | 原理图 SVG、netlist.json、bom.csv、connections.csv |
+| `draft` | `line` `polyline` `circle` `arc` `text` `dim` | DXF R12、SVG 预览、bounds.json |
+
+要点：
+
+- **孔用多边形近似**：圆用 24–32 个点，别指望有 `hole` 字段
+- **回转体**用 `revolve`，轮廓是 `[[r, z], ...]`，两端 `r=0` 就自动封在轴上
+- **电气**先写 `device` 再写 `wire`，端点写成 `deviceId.pinId`，必须与声明过的 pin 完全一致
+- **二维**先声明 `layers`，再让对象用 `layer` 引用
+- 电气网表是**并查集推导**出来的，不要手写网表字段
+
+## 第四步：校验，再导出
+
+```bash
+agentcad validate design.json      # 只读，不写文件
+agentcad build design.json -o out/ # 校验 + 导出，返回文件清单和 sha256
+```
+
+退出码：`0` 成功、`1` 有错误、`2` 用法错误。**不要重试同一份没改过的文档**——校验是确定性的，没改就不会变。
+
+`build` 归属检查：
+
+- `ok === true`
+- `files` 里每个预期文件都在
+- 三维：`watertight === true`（除非故意做重叠壳）
+- 电气：`warnings` 里没有 `ECAD.PIN_FLOATING`
+
+## 错误码怎么读
+
+| 前缀 | 典型码 | 怎么办 |
+|---|---|---|
+| `DOC.*` | `SCHEMA_MISSING` `KIND_UNKNOWN` `UNITS_UNKNOWN` | 补 `schema`/`kind`，单位只能用 mm/cm/m/in/ft/um/mil |
+| `OBJ.*` | `ID_DUPLICATE` `REF_UNKNOWN` `CYCLE` | id 必须唯一且只含字母数字 _ . -；引用必须指向存在的 id，不能成环 |
+| `SOLID.*` | `PROFILE_DEGENERATE` `TRIANGULATE_FAILED` `NOT_WATERTIGHT` | 轮廓自交了，简化外形或拆成两个对象 |
+| `ECAD.*` | `PIN_UNKNOWN` `PIN_SHORTED` `WIRE_DUPLICATE` | 端点写错、两个不同网络名接到同一引脚、同一对引脚重复连线 |
+| `DRAFT.*` | `LAYER_UNKNOWN` `GEOM_DEGENERATE` | 图层没声明，或线长为零、半径非正 |
+
+遇到 `ECAD.PIN_SHORTED` 或 `SOLID.NOT_WATERTIGHT`＋体积明显偏小，属于**意图不明**，停下来问人，别自己猜哪个电网名该赢。
+
+## 硬边界（不许诺做不到的）
+
+- `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳
+- **不导 STEP / IGES**，只有网格（STL/OBJ）
+- 三维是分面近似，**没有 NURBS/自由曲面/雕刻**
+- 二维只有线/圆/弧/文字/线性标注，**没有完整 GB/ISO 标注体系**
+- 单位只做换算，不做公差与配合
+
+需要精确几何时，正确做法是接 OpenCascade（OCP/pythonocc），而不是硬用这个包。
+
+## 给人看的效果
+
+`build` 会给 ecad/draft 顺带出 SVG 预览。三维要预览，用仓库自带的纯 Python 软件渲染器：
+
+```bash
+python tools/render_preview.py --doc examples/bracket.solid.json --out preview.png
+```
+
+几秒出一张带轮廓线的等轴测图，不依赖任何图形库。

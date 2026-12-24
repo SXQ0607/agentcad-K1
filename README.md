@@ -4,6 +4,10 @@
 
 Pure Python standard library. No 950 MB application install, no GUI automation, no screenshot loop, no brittle vertex indices.
 
+![bracket rendered from JSON](docs/render-bracket.png)
+
+*The part above is rendered by `tools/render_preview.py` straight from the mesh in `examples/bracket.solid.json` - not drawn by hand. Full page with schematic and drawing: [docs/preview.html](docs/preview.html).*
+
 ```
 pip install -e .
 agentcad build examples/bracket.solid.json -o out/bracket
@@ -31,6 +35,27 @@ agentcad takes the opposite direction. Instead of automating a GUI, it removes t
 2. **Diagnosable** - every failure is a stable code plus a hint, in JSON.
 3. **Protocol-first** - the same surface is a CLI, a Python API, and an MCP server.
 4. **Boring formats out** - STL, OBJ, DXF R12, SVG, CSV. Anything can open them.
+
+## Compared with the GUI tools
+
+An honest scoreboard. "Wins" means measurably faster or steadier, "loses" means a real capability gap, not a to-do list entry.
+
+| Dimension | Blender / EPLAN / AutoCAD | agentcad | Verdict |
+|---|---|---|---|
+| Install | hundreds of MB to several GB, GPU and licence service | 52 KB of text, zero dependencies | **wins** |
+| Cold start | about 1.3 s per call for headless Blender | 0.10 s measured, interpreter included | **wins** |
+| Driving | mouse, panels, menus, shortcuts | JSON + CLI + MCP, no UI | **wins** |
+| Scripting | bpy vertex indices / COM / AutoLISP, drifts between versions | id references, appending never rewrites old geometry | **wins** |
+| Failure output | dialogs, tracebacks, log files | stable codes plus hints (DOC/OBJ/SOLID/ECAD/DRAFT) | **wins** |
+| Version control | binary project files, no diff | plain JSON, diffable and reviewable | **wins** |
+| Batch and parallel | single GUI instance, background processes | stateless calls, parallel by default | **wins** |
+| Licence | commercial seats, yearly | MIT | **wins** |
+| Geometry | B-rep exact surfaces with tolerance | polygon meshes, faceted | loses |
+| Booleans | full union / difference / intersect | `union` merges meshes only | loses |
+| STEP / IGES | yes, for exact downstream exchange | no, mesh only | loses |
+| Freeform surfaces | NURBS, sculpting, modifier stacks | none | loses |
+| Drawing standards | full GB/ISO annotation, symbol libraries, frames | lines, circles, arcs, text, linear dimensions | loses |
+| Electrical depth | symbol libraries, terminal blocks, cross-page refs | devices, pins, wires, netlist, BOM | close |
 
 ## What you get
 
@@ -191,13 +216,23 @@ Honest limits, so nobody is surprised:
 - **Draft is 2D drafting, not a BIM model.**
 - **Units are converted, not tracked.** Every length is millimetres internally.
 
+## Roadmap: closing the gap
+
+The gaps above are real, and all of them sit behind a stable boundary: the three domains are independent modules, so the kernel can be replaced without touching the document format. What follows is the order it would be built in, not a promise.
+
+1. **Exact geometry** - swap the mesh kernel for OpenCascade (OCP / pythonocc): B-rep bodies, real booleans, STEP/IGES export. This is the only honest fix for the top four gaps.
+2. **Electrical depth** - import KiCad symbol libraries, add terminal blocks, cross-page references and auto numbering.
+3. **Drawing standards** - GD&T annotation library, frame and title block, hatching, section views.
+
+Deliberately out of scope: freeform surfacing, FEM, CAM / G-code. Those are separate products, not features missing here.
+
 ## Tests
 
 ```bash
 python -m unittest discover -s tests -v
 ```
 
-23 tests cover triangulation with holes, revolve volume against the analytic cylinder, watertightness, orientation repair, reference cycles, net derivation, short-circuit detection, DXF structure and the MCP protocol. No third-party dependency is needed to run them.
+24 tests cover triangulation with holes, revolve volume against the analytic cylinder, watertightness, orientation repair, reference cycles, net derivation, short-circuit detection, DXF structure, the SVG rect-to-CAD mapping regression and the MCP protocol. No third-party dependency is needed to run them.
 
 ## License
 

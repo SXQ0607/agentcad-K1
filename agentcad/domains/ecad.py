@@ -311,7 +311,7 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
                 label_x = pt[0] + (2.2 if side == "left" else -2.2)
                 canvas.text((label_x, pt[1] + 0.9), pin, height=2.0, color="#333333",
                             anchor="start" if side == "left" else "end")
-        for obj in doc.of_type("wire"):
+        for wire_i, obj in enumerate(doc.of_type("wire")):
             a = _split_endpoint(obj.get("from"))
             b = _split_endpoint(obj.get("to"))
             if not a or not b or a[0] not in layout or b[0] not in layout:
@@ -324,10 +324,12 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
             side2 = "right" if p2[0] > layout[b[0]]["place"][0] else "left"
             pts = _wire_points(p1, side1, p2, side2)
             canvas.polyline(pts, color="#0b6bcb", width=0.7)
-            mid = pts[len(pts) // 2 - 1]
+            midx2 = pts[2][0]
+            midy = max(pts[2][1], pts[3][1])
+            lift = 1.6 + (wire_i % 3) * 1.6
             label = obj.get("net") or net_of_pin.get(obj.get("from"), "")
             if label:
-                canvas.text((mid[0] + 1.2, mid[1] + 1.2), label, height=2.0, color="#0b6bcb")
+                canvas.text((midx2 + 1.0, midy + lift), label, height=2.0, color="#0b6bcb")
         for note in doc.of_type("note"):
             place = _place(rep, note, note["id"])
             canvas.text(place, note.get("text"), height=3.0, color="#444444")

@@ -194,6 +194,20 @@ class TestDraft(unittest.TestCase):
                 bounds = json.load(fh)
             self.assertGreater(bounds["size"][0], 120.0)
 
+    def test_svg_rect_uses_lower_left_corner(self):
+        """Regression: rect(c, w, h) must cover CAD y in [c.y, c.y + h].
+
+        The first version started the SVG rect at pt(c), which in a Y-flipped
+        canvas drew the box one height too low - device bodies ended up below
+        their own pins.
+        """
+        from agentcad.exporters.svg import SvgCanvas
+        canvas = SvgCanvas(0.0, 0.0, 100.0, 50.0, margin=0.0, scale=1.0)
+        canvas.rect((10.0, 20.0), 30.0, 10.0)
+        markup = canvas.render()
+        # pt(10, 20 + 10) = (10, 20); height 10 covers svg y 20..30 -> CAD 20..30
+        self.assertIn('x="10.0" y="20.0" width="30.0" height="10.0"', markup)
+
     def test_unknown_layer_is_reported(self):
         doc = Document({"schema": "agentcad/1", "kind": "draft", "objects": [
             {"id": "l", "type": "line", "a": [0, 0], "b": [1, 1], "layer": "ghost"}]})
