@@ -1,0 +1,4 @@
+﻿name,length,width,thickness,boss_d,boss_h,x0,y0
+small,80,40,6,5,10,20,20
+medium,120,60,8,8,14,30,30
+large,160,80,10,10,18,40,40

@@ -61,6 +61,13 @@ SPECS = {
             "required": ["parts"],
             "optional": {},
         },
+        "pattern": {
+            "desc": "Repeat a referenced object. linear: axis + step. circular: rotate copies around centre.",
+            "required": ["target", "mode", "count"],
+            "optional": {"axis": "x|y|z (linear, default x)", "step": "number (linear, default 0)",
+                         "center": "[x,y] or [x,y,z] (circular)", "start": "degrees (default 0)",
+                         "sweep": "degrees (default 360)", "closed": "bool (default true)"},
+        },
     },
     "ecad": {
         "device": {
@@ -109,6 +116,13 @@ SPECS = {
             "desc": "Linear dimension between a and b, offset perpendicular.",
             "required": ["a", "b"],
             "optional": {"offset": "number", "text": "string override", "layer": "layer id"},
+        },
+        "pattern": {
+            "desc": "Repeat a referenced draft object linearly (axis x|y + step) or rotated around a 2D centre.",
+            "required": ["target", "mode", "count"],
+            "optional": {"axis": "x|y (linear)", "step": "number", "center": "[x,y] (circular)",
+                         "start": "degrees", "sweep": "degrees", "closed": "bool",
+                         "layer": "layer id override"},
         },
     },
 }
@@ -236,6 +250,9 @@ class Document:
             parts = obj.get("parts")
             if isinstance(parts, list):
                 out.extend(p for p in parts if isinstance(p, str))
+        elif type_name == "pattern":
+            if obj.get("target"):
+                out.append(obj["target"])
         return out
 
     def check_refs(self, valid_types):
@@ -323,5 +340,6 @@ def describe():
         },
         "codes": CODES,
         "cli": ["agentcad describe", "agentcad validate FILE", "agentcad build FILE -o DIR",
-                "agentcad info FILE", "agentcad mcp"],
+                "agentcad info FILE", "agentcad views FILE -o DIR", "agentcad batch TEMPLATE CSV -o DIR",
+                "agentcad mcp"],
     }

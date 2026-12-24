@@ -1,0 +1,35 @@
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "{{name}}",
+  "units": "mm",
+  "meta": {
+    "description": "parametric block with one boss, generated from a parameter table"
+  },
+  "objects": [
+    {
+      "id": "block",
+      "type": "box",
+      "size": [{{length}}, {{width}}, {{thickness}}],
+      "center": false
+    },
+    {
+      "id": "boss",
+      "type": "cylinder",
+      "radius": {{boss_d}},
+      "height": {{boss_h}},
+      "segments": 48
+    },
+    {
+      "id": "boss_at",
+      "type": "transform",
+      "target": "boss",
+      "translate": [{{x0}}, {{y0}}, {{thickness}}]
+    },
+    {
+      "id": "part",
+      "type": "union",
+      "parts": ["block", "boss_at"]
+    }
+  ]
+}

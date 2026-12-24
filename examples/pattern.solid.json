@@ -1,0 +1,57 @@
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "pattern-plate",
+  "units": "mm",
+  "meta": {
+    "description": "120 x 60 x 6 plate with six bosses on a 40 mm bolt circle, arrayed by pattern"
+  },
+  "objects": [
+    {
+      "id": "plate",
+      "type": "extrude",
+      "height": 6,
+      "profile": { "outer": [[0, 0], [120, 0], [120, 60], [0, 60]] }
+    },
+    {
+      "id": "boss",
+      "type": "cylinder",
+      "radius": 5,
+      "height": 10,
+      "segments": 48
+    },
+    {
+      "id": "boss_at",
+      "type": "transform",
+      "target": "boss",
+      "translate": [60, 50, 6]
+    },
+    {
+      "id": "bosses",
+      "type": "pattern",
+      "target": "boss_at",
+      "mode": "circular",
+      "center": [60, 30, 0],
+      "count": 6
+    },
+    {
+      "id": "hub",
+      "type": "cylinder",
+      "radius": 15,
+      "height": 18,
+      "inner_radius": 6,
+      "segments": 64
+    },
+    {
+      "id": "hub_at",
+      "type": "transform",
+      "target": "hub",
+      "translate": [60, 30, 6]
+    },
+    {
+      "id": "part",
+      "type": "union",
+      "parts": ["plate", "bosses", "hub_at"]
+    }
+  ]
+}

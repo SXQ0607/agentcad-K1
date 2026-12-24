@@ -245,5 +245,126 @@ class TestMcp(unittest.TestCase):
         self.assertEqual(response["error"]["code"], -32602)
 
 
+class TestPattern(unittest.TestCase):
+    def test_solid_linear_pattern_repeats_volume(self):
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "p", "objects": [
+            {"id": "b", "type": "box", "size": [10, 10, 10]},
+            {"id": "arr", "type": "pattern", "target": "b", "mode": "linear",
+             "axis": "x", "step": 20, "count": 3}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            part = report.stats["parts"][0]
+            self.assertEqual(part["id"], "arr")
+            self.assertAlmostEqual(part["mesh"]["volume"], 3000.0, places=3)
+            self.assertEqual(part["mesh"]["triangles"], 36)
+
+    def test_solid_circular_pattern_keeps_volume(self):
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "c", "objects": [
+            {"id": "b", "type": "box", "size": [2, 2, 2]},
+            {"id": "at", "type": "transform", "target": "b", "translate": [10, 0, 0]},
+            {"id": "ring", "type": "pattern", "target": "at", "mode": "circular",
+             "center": [0, 0, 0], "count": 4}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertAlmostEqual(report.stats["parts"][0]["mesh"]["volume"], 32.0, places=3)
+
+    def test_nested_pattern_is_refused(self):
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "objects": [
+            {"id": "b", "type": "box", "size": [1, 1, 1]},
+            {"id": "p1", "type": "pattern", "target": "b", "mode": "linear", "step": 2, "count": 2},
+            {"id": "p2", "type": "pattern", "target": "p1", "mode": "linear", "step": 5, "count": 2}]})
+        do_validate(doc)
+        self.assertIn("OBJ.REF_KIND", [e["code"] for e in doc.report.errors])
+
+    def test_draft_linear_pattern_repeats_entities(self):
+        doc = Document({"schema": "agentcad/1", "kind": "draft", "name": "d", "objects": [
+            {"id": "c", "type": "circle", "c": [10, 10], "r": 3},
+            {"id": "row", "type": "pattern", "target": "c", "mode": "linear",
+             "axis": "x", "step": 15, "count": 4}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(report.stats["entities"], 4)
+
+    def test_draft_circular_pattern_rotates_text(self):
+        doc = Document({"schema": "agentcad/1", "kind": "draft", "name": "d", "objects": [
+            {"id": "t", "type": "text", "at": [10, 0], "text": "X", "rotation": 0},
+            {"id": "ring", "type": "pattern", "target": "t", "mode": "circular",
+             "center": [0, 0], "count": 4}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(report.stats["entities"], 4)
+
+
+class TestViews(unittest.TestCase):
+    def test_bracket_projects_three_views(self):
+        from agentcad.views import build as build_views
+        doc = doc_of("bracket.solid.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_views(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(sorted(report.stats["views"]), ["front", "side", "top"])
+            for name in ("front", "side", "top"):
+                self.assertGreater(report.stats["views"][name], 10)
+            dxf = os.path.join(tmp, "bracket_views.dxf")
+            with open(dxf, "r", encoding="ascii") as fh:
+                text = fh.read()
+            self.assertIn("FRONT", text)
+            self.assertIn("ENTITIES", text)
+            self.assertTrue(os.path.exists(os.path.join(tmp, "bracket_views_preview.svg")))
+
+    def test_views_rejects_draft(self):
+        from agentcad.views import build as build_views
+        doc = doc_of("plate.draft.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_views(doc, out_dir=tmp)
+            self.assertFalse(report.ok)
+            self.assertIn("VIEWS.NO_SOLID", [e["code"] for e in report.errors])
+
+
+class TestBatch(unittest.TestCase):
+    def test_two_variants_from_template(self):
+        from agentcad.batch import run as run_batch
+        template = ('{"schema": "agentcad/1", "kind": "solid", "name": "{{name}}",'
+                    ' "units": "mm", "objects": [{"id": "b", "type": "box",'
+                    ' "size": [{{length}}, 20, 4]}]}')
+        table = "name,length\nv1,60\nv2,100\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = os.path.join(tmp, "tpl.json")
+            cp = os.path.join(tmp, "table.csv")
+            with open(tp, "w", encoding="utf-8") as fh:
+                fh.write(template)
+            with open(cp, "w", encoding="utf-8") as fh:
+                fh.write(table)
+            out = os.path.join(tmp, "out")
+            report = run_batch(tp, cp, out)
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(report.stats["variants"], 2)
+            self.assertEqual(report.stats["failed"], 0)
+            self.assertTrue(os.path.exists(os.path.join(out, "v1", "model.stl")))
+            self.assertTrue(os.path.exists(os.path.join(out, "v2", "b.stl")))
+            with open(os.path.join(out, "summary.json"), "r", encoding="utf-8") as fh:
+                summary = json.load(fh)
+            self.assertEqual(summary["variants"][1]["volume"], 8000.0)
+
+    def test_missing_parameter_is_reported(self):
+        from agentcad.batch import run as run_batch
+        template = '{"schema": "agentcad/1", "kind": "solid", "objects": [{"id": "b", "type": "box", "size": [{{length}}, 20, 4]}]}'
+        table = "name,other\nv1,1\n"
+        with tempfile.TemporaryDirectory() as tmp:
+            tp = os.path.join(tmp, "tpl.json")
+            cp = os.path.join(tmp, "table.csv")
+            with open(tp, "w", encoding="utf-8") as fh:
+                fh.write(template)
+            with open(cp, "w", encoding="utf-8") as fh:
+                fh.write(table)
+            report = run_batch(tp, cp, os.path.join(tmp, "out"))
+            self.assertFalse(report.ok)
+            self.assertIn("BATCH.PARAM_MISSING", [e["code"] for e in report.errors])
+
+
 if __name__ == "__main__":
     unittest.main()

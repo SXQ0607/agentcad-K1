@@ -7,15 +7,20 @@ parts. The result is a watertight triangle mesh exported as STL/OBJ.
 
 from __future__ import annotations
 
+import math
 import os
 
 from .. import geom
 from ..exporters.mesh import write_obj, write_stl_binary
 from ..build_util import register_file, safe_name
 
+_ARRAYABLE = {"box", "cylinder", "extrude", "revolve", "transform", "union"}
+_SHAPES = _ARRAYABLE | {"pattern"}
+
 TARGET_TYPES = {
-    "transform": {"box", "cylinder", "extrude", "revolve", "transform", "union"},
-    "union": {"box", "cylinder", "extrude", "revolve", "transform", "union"},
+    "transform": _SHAPES,
+    "union": _SHAPES,          # a pattern is a valid part to fuse
+    "pattern": _ARRAYABLE,     # arrays of arrays are refused: N*M parts is never intentional
 }
 
 
@@ -174,6 +179,32 @@ def validate(doc):
             if not isinstance(parts, list) or not parts:
                 rep.error("OBJ.FIELD_TYPE", "%s.parts must be a non-empty list" % oid,
                           obj=oid, field="parts")
+        elif t == "pattern":
+            mode = obj.get("mode")
+            if mode not in ("linear", "circular"):
+                rep.error("OBJ.PATTERN_INVALID",
+                          "%s.mode must be linear or circular" % oid,
+                          obj=oid, field="mode", hint="linear uses axis + step, circular uses center")
+            count = _num(rep, obj, "count", oid, minimum=1.0)
+            if count is not None and int(count) != count:
+                rep.error("OBJ.PATTERN_INVALID", "%s.count must be an integer" % oid,
+                          obj=oid, field="count")
+            if mode == "linear":
+                axis = obj.get("axis", "x")
+                if axis not in ("x", "y", "z"):
+                    rep.error("OBJ.PATTERN_INVALID", "%s.axis must be x, y or z" % oid,
+                              obj=oid, field="axis")
+                step = _num(rep, obj, "step", oid, required=False)
+                if step == 0:
+                    rep.warn("OBJ.PATTERN_INVALID",
+                             "%s.step is 0, the copies sit on top of each other" % oid,
+                             obj=oid, field="step")
+            elif mode == "circular":
+                center = _vec(rep, obj, "center", oid, count=None)
+                if center is not None and len(center) not in (2, 3):
+                    rep.error("OBJ.PATTERN_INVALID",
+                              "%s.center must be [x, y] or [x, y, z]" % oid,
+                              obj=oid, field="center")
     return rep
 
 
@@ -245,6 +276,43 @@ def mesh_of(doc, oid, cache=None, stack=None):
                 if sub is None:
                     return None
                 mesh.add(sub)
+        elif t == "pattern":
+            base = mesh_of(doc, obj.get("target"), cache, stack)
+            if base is None:
+                return None
+            mesh = geom.Mesh()
+            count = max(1, int(obj.get("count", 1) or 1))
+            mode = obj.get("mode", "linear")
+            if mode == "linear":
+                axis = obj.get("axis", "x")
+                step = float(obj.get("step", 0.0) or 0.0) * s
+                for i in range(count):
+                    if axis == "y":
+                        m = geom.mat_translate(0.0, step * i, 0.0)
+                    elif axis == "z":
+                        m = geom.mat_translate(0.0, 0.0, step * i)
+                    else:
+                        m = geom.mat_translate(step * i, 0.0, 0.0)
+                    copy = geom.Mesh(list(base.verts), list(base.tris))
+                    copy.transform(m)
+                    mesh.add(copy)
+            else:
+                center = obj.get("center") or [0.0, 0.0]
+                cx = float(center[0]) * s
+                cy = float(center[1]) * s
+                cz = (float(center[2]) if len(center) > 2 else 0.0) * s
+                start = float(obj.get("start", 0.0) or 0.0)
+                sweep = float(obj.get("sweep", 360.0) or 360.0)
+                closed = bool(obj.get("closed", True))
+                step_ang = (sweep / count) if closed else (sweep / max(count - 1, 1))
+                for i in range(count):
+                    m = geom.mat_mul(
+                        geom.mat_translate(cx, cy, cz),
+                        geom.mat_mul(geom.mat_rotate(0.0, 0.0, start + step_ang * i),
+                                     geom.mat_translate(-cx, -cy, -cz)))
+                    copy = geom.Mesh(list(base.verts), list(base.tris))
+                    copy.transform(m)
+                    mesh.add(copy)
     except ValueError as exc:
         rep.error("SOLID.PROFILE_DEGENERATE", "%s: %s" % (oid, exc), obj=oid)
         return None

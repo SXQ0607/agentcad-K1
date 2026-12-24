@@ -62,3 +62,12 @@ For draft, declare `layers` at document level before referencing them.
 - Do not shell out to Blender, Eplan or AutoCAD.
 - Do not write files outside `out_dir`.
 - Do not treat warnings as errors, but do report them to the user.
+
+## 7. Repeat, do not duplicate
+
+- Need a drawing: `agentcad views FILE -o DIR` (solid only, first-angle three views).
+- Need copies: emit one `pattern` object, never N hand-copied objects. Linear is
+  `axis` + `step`, circular is `center` + optional `start`/`sweep`.
+- Need many specs: `agentcad batch template.json table.csv` with `{{param}}`
+  placeholders. Numeric placeholders stay unquoted, or the substituted JSON
+  becomes a string and fails with `OBJ.FIELD_TYPE`.

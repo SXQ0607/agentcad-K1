@@ -146,6 +146,37 @@ Connectivity is derived by union-find, never stored. The netlist, the BOM and th
 
 Extents are computed from geometry, so nothing falls outside the frame. DXF is written as AC1009 (R12), the dialect every CAD package still opens.
 
+## Views, patterns and batch
+
+Three jobs that are tedious in a GUI and one line here.
+
+**Orthographic views from a solid** - project a part into a first-angle three-view drawing without opening a drafting application:
+
+```bash
+agentcad views examples/bracket.solid.json -o out/views
+# -> bracket_views.dxf (layers FRONT/TOP/SIDE), bracket_views_preview.svg, bracket_views.json
+```
+
+Only edges of faces pointing at the viewer are drawn, which is exact for plates and prisms. Measured on the bracket: 272 front segments, 260 top, 272 side, laid out on one sheet with 12 mm gaps and checked against the model bounds (120 x 24, 120 x 60, 60 x 24).
+
+**Patterns** - array anything instead of writing copies by hand:
+
+```json
+{ "id": "bosses", "type": "pattern", "target": "boss_at",
+  "mode": "circular", "center": [60, 30, 0], "count": 6 }
+```
+
+Linear (`axis` + `step`) or circular (`center` + `start` / `sweep`); works on solids and on 2D entities, including arc angles and text rotation. Arrays of arrays are refused on purpose: N x M parts is never what was meant.
+
+**Batch** - one template, a CSV of parameters, N parts:
+
+```bash
+agentcad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/batch
+# -> out/batch/{small,medium,large}/ plus summary.json
+```
+
+Placeholders are `{{name}}`. Numeric placeholders sit unquoted so the substituted JSON stays numeric. Measured in one call: three variants, volumes 19,983 / 60,407 / 133,639 mm³, all watertight.
+
 ## MCP
 
 ```json

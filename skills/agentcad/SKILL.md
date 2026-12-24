@@ -58,9 +58,9 @@ agentcad describe
 
 | kind | 对象类型 | 产物 |
 |---|---|---|
-| `solid` | `box` `cylinder` `extrude`(带孔) `revolve` `transform` `union` | 二进制 STL、OBJ、manifest |
+| `solid` | `box` `cylinder` `extrude`(带孔) `revolve` `transform` `union` `pattern` | 二进制 STL、OBJ、manifest |
 | `ecad` | `device`(含 pins) `wire` `note` | 原理图 SVG、netlist.json、bom.csv、connections.csv |
-| `draft` | `line` `polyline` `circle` `arc` `text` `dim` | DXF R12、SVG 预览、bounds.json |
+| `draft` | `line` `polyline` `circle` `arc` `text` `dim` `pattern` | DXF R12、SVG 预览、bounds.json |
 
 要点：
 
@@ -97,6 +97,36 @@ agentcad build design.json -o out/ # 校验 + 导出，返回文件清单和 sha
 | `DRAFT.*` | `LAYER_UNKNOWN` `GEOM_DEGENERATE` | 图层没声明，或线长为零、半径非正 |
 
 遇到 `ECAD.PIN_SHORTED` 或 `SOLID.NOT_WATERTIGHT`＋体积明显偏小，属于**意图不明**，停下来问人，别自己猜哪个电网名该赢。
+
+
+## 一次出多件：视图、阵列、批量
+
+**要图纸**：```bash
+agentcad views FILE -o DIR
+```
+从 solid 投出主视/俯视/左视（第一角法），出 DXF（图层 FRONT/TOP/SIDE）与 SVG。只画朝向观察者的面，平板与棱柱上精确；吃 draft 文档会报 `VIEWS.NO_SOLID`。
+
+**要重复**：用 `pattern`，不要手写 N 份副本。
+
+```json
+{"id": "bosses", "type": "pattern", "target": "boss_at",
+ "mode": "circular", "center": [60, 30, 0], "count": 6}
+```
+
+- 线性：`axis`（x/y/z 实体、x/y 二维）+ `step`
+- 圆周：`center` + 可选 `start`/`sweep`/`closed`
+- 二维里圆弧角度与文字旋转会跟着转
+- 阵列套阵列会被拒绝（`OBJ.REF_KIND`）——N×M 个零件几乎永远不是本意
+
+**要多个规格**：一份模板 + 一张 CSV。
+
+```bash
+agentcad batch block.tpl.json sizes.csv -o out/batch
+```
+
+模板里占位符写 `{{name}}`；**数字占位符不要加引号**（`"size": [{{length}}, 20, 4]`），加了引号替换出来就是字符串，会报 `OBJ.FIELD_TYPE`。CSV 首行是列名，`name` 列作为输出目录与文件名。
+
+新增错误码：`OBJ.PATTERN_INVALID`、`VIEWS.NO_SOLID`、`VIEWS.EMPTY`、`BATCH.PARAM_MISSING`、`BATCH.VARIANT_FAILED`。
 
 ## 硬边界（不许诺做不到的）
 

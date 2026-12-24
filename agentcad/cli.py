@@ -9,6 +9,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import os
 import sys
 
 from . import __version__
@@ -95,6 +96,32 @@ def cmd_info(args):
     return EXIT_OK if report.ok else EXIT_FAIL
 
 
+def cmd_views(args):
+    doc = _load(args.file)
+    if doc is None:
+        return EXIT_FAIL
+    from .views import build as build_views
+    out_dir = args.out or os.path.join("out", (doc.name or "views") + "_views")
+    report = build_views(doc, out_dir=out_dir, part=args.part)
+    payload = report.to_dict()
+    payload["kind"] = "views"
+    payload["name"] = doc.name
+    payload["out_dir"] = os.path.abspath(out_dir)
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
+def cmd_batch(args):
+    from .batch import run as run_batch
+    out_dir = args.out or os.path.join("out", "batch")
+    report = run_batch(args.template, args.table, out_dir, limit=args.limit)
+    payload = report.to_dict()
+    payload["kind"] = "batch"
+    payload["out_dir"] = os.path.abspath(out_dir)
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
 def cmd_mcp(args):
     from .mcp_server import serve
     serve()
@@ -125,6 +152,19 @@ def build_parser():
     p = sub.add_parser("info", help="summarise a document")
     p.add_argument("file")
     p.set_defaults(func=cmd_info)
+
+    p = sub.add_parser("views", help="project a solid into front/top/side drawings (DXF + SVG)")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", default=None, help="output directory")
+    p.add_argument("--part", default=None, help="object id to project, default: first root")
+    p.set_defaults(func=cmd_views)
+
+    p = sub.add_parser("batch", help="build many variants from a template and a CSV parameter table")
+    p.add_argument("template")
+    p.add_argument("table")
+    p.add_argument("-o", "--out", default=None, help="output directory (default out/batch)")
+    p.add_argument("--limit", type=int, default=None, help="only the first N rows")
+    p.set_defaults(func=cmd_batch)
 
     p = sub.add_parser("mcp", help="run the MCP server on stdio")
     p.set_defaults(func=cmd_mcp)

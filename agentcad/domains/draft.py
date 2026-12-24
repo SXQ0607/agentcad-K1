@@ -7,6 +7,7 @@ falls outside the drawing frame.
 
 from __future__ import annotations
 
+import copy
 import math
 import os
 
@@ -101,7 +102,105 @@ def validate(doc):
         elif t == "dim":
             _pt(rep, obj, "a", oid)
             _pt(rep, obj, "b", oid)
+        elif t == "pattern":
+            mode = obj.get("mode")
+            if mode not in ("linear", "circular"):
+                rep.error("OBJ.PATTERN_INVALID", "%s.mode must be linear or circular" % oid,
+                          obj=oid, field="mode")
+            count = obj.get("count")
+            if isinstance(count, bool) or not isinstance(count, int) or count < 1:
+                rep.error("OBJ.PATTERN_INVALID", "%s.count must be an integer >= 1" % oid,
+                          obj=oid, field="count")
+            if mode == "linear":
+                if obj.get("axis", "x") not in ("x", "y"):
+                    rep.error("OBJ.PATTERN_INVALID",
+                              "%s.axis must be x or y in a 2D drawing" % oid,
+                              obj=oid, field="axis")
+            elif mode == "circular":
+                center = obj.get("center")
+                if not isinstance(center, (list, tuple)) or len(center) != 2:
+                    rep.error("OBJ.PATTERN_INVALID", "%s.center must be [x, y]" % oid,
+                              obj=oid, field="center")
+            target = doc.get(obj.get("target"))
+            if target is None:
+                rep.error("OBJ.REF_UNKNOWN", "%s.target does not exist" % oid,
+                          obj=oid, field="target")
+            elif target.get("type") == "pattern":
+                rep.error("DRAFT.PATTERN_UNSUPPORTED",
+                          "%s cannot array another pattern" % oid,
+                          obj=oid, field="target")
     return rep
+
+
+def _map_pt(pt, dx, dy, ang, cx, cy):
+    x, y = float(pt[0]) + dx, float(pt[1]) + dy
+    if ang:
+        rad = math.radians(ang)
+        ca, sa = math.cos(rad), math.sin(rad)
+        x, y = x - cx, y - cy
+        x, y = x * ca - y * sa, x * sa + y * ca
+        x, y = x + cx, y + cy
+    return [x, y]
+
+
+def _copy_xform(obj, new_id, dx, dy, ang, cx, cy, layer=None):
+    new = copy.deepcopy(obj)
+    new["id"] = new_id
+    if layer:
+        new["layer"] = layer
+    t = obj.get("type")
+
+    def p(pt):
+        return _map_pt(pt, dx, dy, ang, cx, cy)
+
+    if t == "line":
+        new["a"] = p(obj["a"])
+        new["b"] = p(obj["b"])
+    elif t == "polyline":
+        new["points"] = [p(pt) for pt in obj["points"]]
+    elif t == "circle":
+        new["c"] = p(obj["c"])
+    elif t == "arc":
+        new["c"] = p(obj["c"])
+        new["start"] = float(obj.get("start", 0.0)) + ang
+        new["end"] = float(obj.get("end", 360.0)) + ang
+    elif t == "text":
+        new["at"] = p(obj["at"])
+        new["rotation"] = float(obj.get("rotation", 0.0)) + ang
+    elif t == "dim":
+        new["a"] = p(obj["a"])
+        new["b"] = p(obj["b"])
+    return new
+
+
+def _pattern_copies(doc, pat):
+    """Expand one pattern object into concrete copies of its target."""
+    target = doc.get(pat.get("target"))
+    if target is None:
+        return []
+    oid = pat.get("id")
+    mode = pat.get("mode", "linear")
+    count = max(1, int(pat.get("count", 1) or 1))
+    layer = pat.get("layer")
+    out = []
+    if mode == "linear":
+        axis = pat.get("axis", "x")
+        step = float(pat.get("step", 0.0) or 0.0)
+        for i in range(count):
+            dx = step * i if axis == "x" else 0.0
+            dy = step * i if axis == "y" else 0.0
+            out.append(_copy_xform(target, "%s_%d" % (oid, i + 1), dx, dy, 0.0, 0.0, 0.0, layer))
+    else:
+        center = pat.get("center") or [0.0, 0.0]
+        cx, cy = float(center[0]), float(center[1])
+        start = float(pat.get("start", 0.0) or 0.0)
+        sweep = float(pat.get("sweep", 360.0) or 360.0)
+        closed = bool(pat.get("closed", True))
+        step_ang = (sweep / count) if closed else (sweep / max(count - 1, 1))
+        for i in range(count):
+            ang = start + step_ang * i
+            out.append(_copy_xform(target, "%s_%d" % (oid, i + 1), 0.0, 0.0, ang, cx, cy, layer))
+    return out
 
 
 def entities(doc):
@@ -113,7 +212,18 @@ def entities(doc):
         xs.append(pt[0])
         ys.append(pt[1])
 
+    # an object consumed by a pattern is drawn once per copy, not once more
+    pattern_targets = {o.get("target") for o in doc.objects if o.get("type") == "pattern"}
+    expanded = []
     for obj in doc.objects:
+        if obj.get("type") == "pattern":
+            expanded.extend(_pattern_copies(doc, obj))
+        elif obj.get("id") in pattern_targets:
+            continue
+        else:
+            expanded.append(obj)
+
+    for obj in expanded:
         t = obj.get("type")
         layer = obj.get("layer") or "0"
         if t == "line":

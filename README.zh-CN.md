@@ -113,6 +113,37 @@ agentcad mcp                      # 启动 stdio MCP server
 
 外框范围从几何自动计算，不会有图形跑到框外。DXF 写成 AC1009（R12），这是至今所有 CAD 都还能直接打开的方言。
 
+## 三视图、阵列与批量
+
+三件在 GUI 里很啰嗦、在这里一行的事。
+
+**从实体直接出三视图** - 不打开任何制图软件，投出第一角法的三视图：
+
+```bash
+agentcad views examples/bracket.solid.json -o out/views
+# -> bracket_views.dxf（图层 FRONT/TOP/SIDE）、bracket_views_preview.svg、bracket_views.json
+```
+
+只画朝向观察者的面的边，平板和棱柱上是精确的。实测 bracket：主视 272 段、俯视 260 段、左视 272 段，一张图上以 12mm 间距排布，并与模型包围盒核对（120×24、120×60、60×24）。
+
+**阵列** - 不用手写一串重复对象：
+
+```json
+{ "id": "bosses", "type": "pattern", "target": "boss_at",
+  "mode": "circular", "center": [60, 30, 0], "count": 6 }
+```
+
+支持线性（`axis` + `step`）和圆周（`center` + `start`/`sweep`），实体与二维实体都能阵列，圆弧角度和文字旋转会跟着转。阵列套阵列会被拒绝——那几乎永远不是本意。
+
+**批量** - 一份模板、一张 CSV，出 N 个零件：
+
+```bash
+agentcad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/batch
+# -> out/batch/{small,medium,large}/ 与 summary.json
+```
+
+占位符写成 `{{name}}`；数字占位符不要加引号，替换后才是数字。实测一次调用出三个变体，体积 19,983 / 60,407 / 133,639 mm³，全部水密。
+
 ## MCP 接入
 
 ```json
