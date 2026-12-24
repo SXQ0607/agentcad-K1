@@ -13,7 +13,7 @@ SVG, CSV). No GUI, no mouse, no screenshot loop.
 
 from __future__ import annotations
 
-__version__ = "0.4.0"
+__version__ = "0.5.0"
 SCHEMA = "agentcad/1"
 
 from .model import Document, load, loads  # noqa: E402

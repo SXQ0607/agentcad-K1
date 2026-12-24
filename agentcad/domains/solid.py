@@ -16,12 +16,13 @@ from ..build_util import register_file, safe_name
 
 _ARRAYABLE = {"box", "cylinder", "extrude", "revolve", "sphere", "torus", "prism", "cone",
               "transform", "union"}
-_SHAPES = _ARRAYABLE | {"pattern"}
+_SHAPES = _ARRAYABLE | {"pattern", "boolean"}
 
 TARGET_TYPES = {
     "transform": _SHAPES,
     "union": _SHAPES,          # a pattern is a valid part to fuse
-    "pattern": _ARRAYABLE,     # arrays of arrays are refused: N*M parts is never intentional
+    "pattern": _ARRAYABLE,     # arrays of arrays is never intentional
+    "boolean": _SHAPES,        # a boolean result can be cut again
 }
 
 
@@ -292,6 +293,20 @@ def mesh_of(doc, oid, cache=None, stack=None):
                 scale=obj.get("scale"),
             )
             mesh.transform(m)
+        elif t == "boolean":
+            from .. import csg
+            operands = []
+            for part in obj.get("parts") or []:
+                sub = mesh_of(doc, part, cache, stack)
+                if sub is None:
+                    return None
+                operands.append(sub)
+            try:
+                mesh = csg.boolean(operands, obj.get("op", "union"))
+            except ValueError as exc:
+                rep.error("SOLID.BOOLEAN_FAILED", "%s: %s" % (oid, exc), obj=oid,
+                          hint="op is union, subtract or intersect; parts must be solids")
+                return None
         elif t == "union":
             mesh = geom.Mesh()
             for part in obj.get("parts") or []:
@@ -401,6 +416,18 @@ def build(doc, out_dir, formats=("stl", "obj")):
             path = os.path.join(out_dir, base + ".obj")
             write_obj(path, mesh, oid)
             register_file(rep, path, out_dir, "obj")
+        if "step" in formats:
+            from ..brep import Brep
+            from ..exporters.step import write_step
+            brep = Brep.from_mesh(mesh)
+            if brep.faces and not brep.closed:
+                rep.warn("STEP.NOT_CLOSED",
+                         "%s exports an open or non-manifold shell (%i open rings)"
+                         % (oid, brep.open_rings), obj=oid)
+            if brep.faces:
+                path = os.path.join(out_dir, base + ".step")
+                write_step(path, brep, name=oid, version="0.5.0")
+                register_file(rep, path, out_dir, "step")
         total.add(mesh)
         parts.append({"id": oid, "type": root.get("type"), "mesh": mesh.stats()})
 

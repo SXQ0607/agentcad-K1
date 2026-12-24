@@ -1,0 +1,81 @@
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "bracket_cut",
+  "units": "mm",
+  "objects": [
+    {
+      "id": "plate",
+      "type": "extrude",
+      "height": 8,
+      "profile": {
+        "outer": [
+          [
+            0,
+            0
+          ],
+          [
+            120,
+            0
+          ],
+          [
+            120,
+            60
+          ],
+          [
+            0,
+            60
+          ]
+        ]
+      }
+    },
+    {
+      "id": "bore_tool",
+      "type": "cylinder",
+      "radius": 12,
+      "height": 30,
+      "z0": -10,
+      "segments": 48
+    },
+    {
+      "id": "bore",
+      "type": "transform",
+      "target": "bore_tool",
+      "translate": [
+        30,
+        30,
+        0
+      ]
+    },
+    {
+      "id": "slot_tool",
+      "type": "box",
+      "size": [
+        80,
+        14,
+        20
+      ],
+      "center": false
+    },
+    {
+      "id": "slot",
+      "type": "transform",
+      "target": "slot_tool",
+      "translate": [
+        20,
+        23,
+        -6
+      ]
+    },
+    {
+      "id": "cut",
+      "type": "boolean",
+      "op": "subtract",
+      "parts": [
+        "plate",
+        "bore",
+        "slot"
+      ]
+    }
+  ]
+}

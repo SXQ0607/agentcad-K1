@@ -633,5 +633,97 @@ class TestSheetAndTerminals(unittest.TestCase):
             self.assertIn("&gt;2", svg)
 
 
+
+
+class TestBoolean(unittest.TestCase):
+    def test_box_operations_are_exact(self):
+        from agentcad import csg
+        from agentcad import geom
+        a = geom.box(40, 40, 20)
+        b = geom.box(40, 40, 20, center=False)
+        self.assertAlmostEqual(csg.boolean([a, b], "union").signed_volume(), 60000.0, delta=0.5)
+        self.assertAlmostEqual(csg.boolean([a, b], "subtract").signed_volume(), 28000.0, delta=0.5)
+        self.assertAlmostEqual(csg.boolean([a, b], "intersect").signed_volume(), 4000.0, delta=0.5)
+
+    def test_subtract_matches_intersect_on_turned_solid(self):
+        import math
+        from agentcad import csg
+        from agentcad import geom
+        plate = geom.box(60, 40, 10, center=False)
+        tool = geom.cylinder(8, 20, 8, z0=-5)
+        tool.transform(geom.mat_translate(30, 20, 0))
+        inter = csg.boolean([plate, tool], "intersect").signed_volume()
+        sub = csg.boolean([plate, tool], "subtract").signed_volume()
+        self.assertAlmostEqual(sub, 24000.0 - inter, delta=0.5)
+        octagon = 0.5 * 8 * 64 * math.sin(2 * math.pi / 8)
+        self.assertAlmostEqual(inter, octagon * 10, delta=1.0)
+
+    def test_boolean_object_in_document(self):
+        doc = doc_of("boolean.solid.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            volume = report.stats["parts"][0]["mesh"]["volume"]
+            self.assertLess(volume, 120 * 60 * 8)
+            self.assertGreater(volume, 40000)
+
+
+class TestBrepAndStep(unittest.TestCase):
+    def test_brep_of_box_is_six_faces(self):
+        from agentcad import geom
+        from agentcad.brep import Brep
+        brep = Brep.from_mesh(geom.box(10, 10, 10))
+        stats = brep.stats()
+        self.assertEqual(stats["faces"], 6)
+        self.assertEqual(stats["edges"], 12)
+        self.assertTrue(stats["manifold"])
+        self.assertEqual(stats["open_rings"], 0)
+
+    def test_brep_of_cut_stitches_t_vertices(self):
+        from agentcad import csg
+        from agentcad import geom
+        from agentcad.brep import Brep
+        plate = geom.box(60, 40, 10, center=False)
+        tool = geom.cylinder(8, 20, 8, z0=-5)
+        tool.transform(geom.mat_translate(30, 20, 0))
+        mesh = csg.boolean([plate, tool], "subtract")
+        brep = Brep.from_mesh(mesh)
+        self.assertEqual(brep.open_rings, 0)
+        self.assertTrue(brep.manifold(), brep.stats())
+
+    def test_step_file_is_well_formed(self):
+        from agentcad import geom
+        from agentcad.brep import Brep
+        from agentcad.exporters.step import check_step, write_step
+        brep = Brep.from_mesh(geom.box(30, 20, 10))
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "box.step")
+            info = write_step(path, brep, name="box")
+            self.assertEqual(info["faces"], 6)
+            check = check_step(path)
+            self.assertTrue(check["ok"], check["problems"])
+            self.assertEqual(check["counts"]["ADVANCED_FACE"], 6)
+            self.assertEqual(check["counts"]["EDGE_CURVE"], 12)
+            self.assertEqual(check["counts"]["MANIFOLD_SOLID_BREP"], 1)
+            with open(path, "r", encoding="utf-8") as fh:
+                text = fh.read()
+            self.assertTrue(text.startswith("ISO-10303-21;"))
+            self.assertTrue(text.rstrip().endswith("END-ISO-10303-21;"))
+
+    def test_step_command_exports_every_root(self):
+        from agentcad.steper import build as build_step
+        doc = doc_of("bracket.solid.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_step(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            formats = [f["format"] for f in report.files]
+            self.assertIn("step", formats)
+            for item in report.files:
+                if item["format"] == "step":
+                    self.assertGreater(item["bytes"], 1000)
+            self.assertTrue(report.stats["parts"])
+            self.assertTrue(report.stats["parts"][0]["closed"])
+
+
 if __name__ == "__main__":
     unittest.main()

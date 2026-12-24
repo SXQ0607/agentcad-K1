@@ -258,6 +258,58 @@ agentcad import-dxf old.dxf -o old.draft.json --build
 
 Reads the R12 subset (LINE, CIRCLE, ARC, TEXT, POLYLINE/VERTEX, LWPOLYLINE) into the same JSON you already know how to edit. Round trip verified on the plate example: every entity comes back.
 
+## What is actually different from a CAD kernel
+
+Not a feature list - a difference in what the program considers real. A GUI CAD
+package keeps a live document that a human calibrates with eyes and mouse; this
+one keeps a claim on disk that a program can read, check and replay. Everything
+below follows from that.
+
+| Dimension | GUI CAD today | agentcad | Verdict |
+| --- | --- | --- | --- |
+| Geometry | B-rep + NURBS, exact circles and cylinders | polygonal b-rep, planar faces | behind: a cylinder stays a facet ring |
+| State | in memory, undo stack, not diffable | JSON on disk, line by line | ahead |
+| Driving surface | mouse, viewport, modal dialogs | one JSON, a CLI, an MCP server | ahead for a machine |
+| Failure signal | red text in a dialog | stable code + message + hint + data | ahead |
+| Batch | macro, add-in, PDM queue | `batch`, N variants in one call | ahead |
+| Cold start | seconds to minutes, hundreds of MB | about 0.1 s, zero dependencies | ahead |
+| Assembly | mates, constraint solver, 3D interference | parts list + bounding-box interference | behind |
+| Drawings | a separate sheet kept in sync by hand | projected from the model, no hidden-line removal | close |
+| Interop | STEP, IGES, Parasolid, decades of libraries | STEP out as of 0.5.0, no STEP in yet | behind |
+| Catalogues | fasteners, symbols, PDM integration | none, on purpose | out of scope |
+
+The interesting columns are the first two. A CAD file answers "what does this
+look like"; these documents answer "what was asked for". That is why the same
+part can be rebuilt from a 40-line JSON after a year, why two variants can be
+diffed, and why a model can fail with a code instead of a dialog. It is also
+why the geometry is the weakest part: NURBS bought exactness at the price of a
+kernel nobody can reimplement in a weekend.
+
+## Boolean cuts and STEP export
+
+Two new things in 0.5.0, one old thing made honest.
+
+**Real boolean** - `union` was always a mesh merge, which is wrong the moment
+two parts overlap. A `boolean` object now cuts, fuses or intersects:
+
+```json
+{ "id":"cut", "type":"boolean", "op":"subtract", "parts":["plate","bore","slot"] }
+```
+
+Parts are resolved left to right: plate minus bore minus slot. Measured on
+`examples/boolean.solid.json`: 57,600 mm3 of plate becomes 47,411.527 mm3
+after a 24 mm bore and an 80 x 14 mm slot. Two boxes of 40 x 40 x 20 sharing a
+corner give exactly 60,000 / 28,000 / 4,000 mm3 for fuse / cut / intersection.
+The algorithm is BSP-tree CSG; the tolerance is 1e-7 mm.
+
+**STEP out** - `agentcad step FILE -o DIR` writes one AP214 file per root, and
+`build --formats stl,obj,step` adds it to a normal build. The file is a real
+b-rep: coplanar triangles are merged into faces, T-vertices are stitched, and
+the result is a CLOSED_SHELL of ADVANCED_FACEs - not a triangle soup in a STEP
+wrapper. See `docs/STEP.md` for the entity mapping, the precision budget and
+what is still missing. Measured on the cut bracket: 50 faces, 2,386 entities,
+93 KB, and a structural self check that passes.
+
 ## MCP
 
 ```json

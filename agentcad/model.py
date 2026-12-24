@@ -57,9 +57,14 @@ SPECS = {
                          "scale": "[x,y,z]", "mirror": "x|y|z"},
         },
         "union": {
-            "desc": "Fuse several referenced objects into one part.",
+            "desc": "Fuse several referenced objects into one part (mesh merge, no cut).",
             "required": ["parts"],
             "optional": {},
+        },
+        "boolean": {
+            "desc": "Real boolean between referenced solids: a cut, a fuse or an intersection.",
+            "required": ["parts"],
+            "optional": {"op": "union | subtract | intersect (default union)"},
         },
         "sphere": {
             "desc": "UV sphere centred on the origin.",
@@ -307,7 +312,7 @@ class Document:
         if type_name == "transform":
             if obj.get("target"):
                 out.append(obj["target"])
-        elif type_name == "union":
+        elif type_name in ("union", "boolean"):
             parts = obj.get("parts")
             if isinstance(parts, list):
                 out.extend(p for p in parts if isinstance(p, str))

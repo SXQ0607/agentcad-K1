@@ -1,0 +1,258 @@
+
+"""STEP (ISO 10303-21) writer for polyhedral b-reps.
+
+The file is AP214 (AUTOMOTIVE_DESIGN) with the smallest entity set a reader
+needs: product/definition scaffolding, one ADVANCED_FACE per planar face, one
+CLOSED_SHELL, one MANIFOLD_SOLID_BREP.
+
+What is exact and what is not
+    * topology is exact: faces, loops, shared edges and vertices come from
+      Brep, so a reader sees real faces rather than a triangle soup.
+    * surfaces are planar. A cylinder is exported as its facet ring, so the
+      radius is right to the facet tolerance and the surface type is PLANE,
+      not CYLINDRICAL_SURFACE. Analytic surfaces are the next milestone.
+    * units are millimetres, angles radians, uncertainty 1e-6 mm.
+
+check_step() re-reads the file and verifies structure: header, closed data
+section, unique ids, every reference resolving, balanced parentheses, and the
+presence of the b-rep entities. It proves the file is well formed, not that a
+particular commercial kernel accepts it.
+"""
+
+from __future__ import annotations
+
+import io
+import os
+import re
+
+from .. import geom
+
+
+def _real(value):
+    text = "%.6f" % float(value)
+    if text == "-0.000000":
+        text = "0.000000"
+    return text
+
+
+def _coords(point):
+    return "(%s,%s,%s)" % (_real(point[0]), _real(point[1]), _real(point[2]))
+
+
+def _text(value):
+    return str(value).replace("'", "''")
+
+
+def _perpendicular(n):
+    if abs(n[0]) < 0.9:
+        ref = geom.v_cross(n, (1.0, 0.0, 0.0))
+    else:
+        ref = geom.v_cross(n, (0.0, 1.0, 0.0))
+    return geom.v_normalize(ref)
+
+
+class _Writer:
+    def __init__(self, brep, name):
+        self.brep = brep
+        self.name = name
+        self.entities = []
+        self.next_id = 1
+        self.points = {}
+        self.directions = {}
+        self.vectors = {}
+        self.vertices = {}
+        self.edges = {}
+
+    def emit(self, text):
+        eid = self.next_id
+        self.next_id += 1
+        self.entities.append("#%d=%s;" % (eid, text))
+        return eid
+
+    # -- geometry helpers ---------------------------------------------------
+    def point(self, p):
+        key = (round(float(p[0]), 6), round(float(p[1]), 6), round(float(p[2]), 6))
+        got = self.points.get(key)
+        if got is None:
+            got = self.emit("CARTESIAN_POINT('',%s)" % _coords(p))
+            self.points[key] = got
+        return got
+
+    def direction(self, d):
+        unit = geom.v_normalize((float(d[0]), float(d[1]), float(d[2])))
+        key = (round(unit[0], 6), round(unit[1], 6), round(unit[2], 6))
+        got = self.directions.get(key)
+        if got is None:
+            got = self.emit("DIRECTION('',%s)" % _coords(unit))
+            self.directions[key] = got
+        return got
+
+    def vector(self, d):
+        did = self.direction(d)
+        got = self.vectors.get(did)
+        if got is None:
+            got = self.emit("VECTOR('',#%d,1.)" % did)
+            self.vectors[did] = got
+        return got
+
+    def vertex(self, p):
+        key = (round(float(p[0]), 6), round(float(p[1]), 6), round(float(p[2]), 6))
+        got = self.vertices.get(key)
+        if got is None:
+            got = self.emit("VERTEX_POINT('',#%d)" % self.point(p))
+            self.vertices[key] = got
+        return got
+
+    def placement(self, origin, axis, ref):
+        return self.emit("AXIS2_PLACEMENT_3D('',#%d,#%d,#%d)"
+                         % (self.point(origin), self.direction(axis), self.direction(ref)))
+
+    # -- topology ----------------------------------------------------------
+    def edge_curve(self, a, b):
+        key = (a, b) if a < b else (b, a)
+        got = self.edges.get(key)
+        if got is not None:
+            return got
+        pa = self.brep.vertices[key[0]]
+        pb = self.brep.vertices[key[1]]
+        va = self.vertex(pa)
+        vb = self.vertex(pb)
+        line = self.emit("LINE('',#%d,#%d)" % (self.point(pa), self.vector(geom.v_sub(pb, pa))))
+        got = self.emit("EDGE_CURVE('',#%d,#%d,#%d,.T.)" % (va, vb, line))
+        self.edges[key] = got
+        return got
+
+    def oriented_edge(self, a, b):
+        curve = self.edge_curve(a, b)
+        same = a < b
+        return self.emit("ORIENTED_EDGE('',*,*,#%d,%s)" % (curve, ".T." if same else ".F."))
+
+    def face(self, face):
+        bounds = []
+        for position, loop in enumerate(face.loops):
+            count = len(loop)
+            oriented = [self.oriented_edge(loop[i], loop[(i + 1) % count])
+                        for i in range(count)]
+            edge_loop = self.emit("EDGE_LOOP('',(%s))"
+                                  % ",".join("#%d" % oid for oid in oriented))
+            if position == 0:
+                bounds.append(self.emit("FACE_OUTER_BOUND('',#%d,.T.)" % edge_loop))
+            else:
+                bounds.append(self.emit("FACE_BOUND('',#%d,.T.)" % edge_loop))
+        origin = self.brep.vertices[face.loops[0][0]]
+        plane = self.emit("PLANE('',#%d)"
+                          % self.placement(origin, face.normal,
+                                           _perpendicular(face.normal)))
+        return self.emit("ADVANCED_FACE('',(%s),#%d,.T.)"
+                         % (",".join("#%d" % b for b in bounds), plane))
+
+
+def write_step(path, brep, name="", author="", organisation="", version="", timestamp=None):
+    """Write one b-rep as an AP214 STEP file. Returns a small statistics dict."""
+    if timestamp is None:
+        import datetime
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    label = name or "part"
+    writer = _Writer(brep, label)
+
+    context = writer.emit("APPLICATION_CONTEXT('automotive design')")
+    writer.emit("APPLICATION_PROTOCOL_DEFINITION('international standard',"
+                "'automotive_design',2000,#%d)" % context)
+    product_context = writer.emit("PRODUCT_CONTEXT('',#%d,'mechanical')" % context)
+    product = writer.emit("PRODUCT('%s','%s','',(#%d))"
+                          % (_text(label), _text(label), product_context))
+    formation = writer.emit("PRODUCT_DEFINITION_FORMATION('','',#%d)" % product)
+    definition_context = writer.emit("PRODUCT_DEFINITION_CONTEXT('part definition',"
+                                     "#%d,'design')" % context)
+    definition = writer.emit("PRODUCT_DEFINITION('design','',#%d,#%d)"
+                             % (formation, definition_context))
+    definition_shape = writer.emit("PRODUCT_DEFINITION_SHAPE('','',#%d)" % definition)
+
+    length_unit = writer.emit("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))")
+    angle_unit = writer.emit("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")
+    solid_angle_unit = writer.emit("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")
+    uncertainty = writer.emit("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),"
+                              "#%d,'distance_accuracy_value','')" % length_unit)
+    representation_context = writer.emit(
+        "(GEOMETRIC_REPRESENTATION_CONTEXT(3)"
+        "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#%d))"
+        "GLOBAL_UNIT_ASSIGNED_CONTEXT((#%d,#%d,#%d))"
+        "REPRESENTATION_CONTEXT('',''))"
+        % (uncertainty, length_unit, angle_unit, solid_angle_unit))
+
+    faces = [writer.face(face) for face in brep.faces]
+    shell = writer.emit("CLOSED_SHELL('',(%s))"
+                        % ",".join("#%d" % fid for fid in faces))
+    solid = writer.emit("MANIFOLD_SOLID_BREP('%s',#%d)" % (_text(label), shell))
+    axes = writer.placement((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+    representation = writer.emit(
+        "ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#%d,#%d),#%d)"
+        % (_text(label), solid, axes, representation_context))
+    writer.emit("SHAPE_DEFINITION_REPRESENTATION(#%d,#%d)" % (definition_shape, representation))
+
+    header = "\n".join([
+        "ISO-10303-21;",
+        "HEADER;",
+        "FILE_DESCRIPTION(('agentcad polyhedral b-rep'),'2;1');",
+        "FILE_NAME('%s','%s',('%s'),('%s'),'agentcad %s','agentcad','');"
+        % (_text(label), timestamp, _text(author), _text(organisation), _text(version)),
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+        "ENDSEC;",
+        "DATA;",
+    ])
+    body = "\n".join(header.split("\n") + writer.entities + [
+        "ENDSEC;",
+        "END-ISO-10303-21;",
+    ]) + "\n"
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
+    return {
+        "entities": len(writer.entities),
+        "faces": len(faces),
+        "bytes": len(body.encode("utf-8")),
+    }
+
+
+def check_step(path):
+    """Structural self check of a written STEP file."""
+    with io.open(path, "r", encoding="utf-8") as handle:
+        text = handle.read()
+    problems = []
+    if not text.startswith("ISO-10303-21;"):
+        problems.append("file does not start with ISO-10303-21;")
+    stripped = text.rstrip()
+    if not stripped.endswith("END-ISO-10303-21;"):
+        problems.append("file does not end with END-ISO-10303-21;")
+    if "DATA;" not in text:
+        problems.append("missing DATA section")
+    if text.count("(") != text.count(")"):
+        problems.append("unbalanced parentheses")
+    defined = [int(m.group(1)) for m in re.finditer(r"(?m)^#(\d+)=", text)]
+    seen = set()
+    duplicates = sorted({i for i in defined if i in seen or seen.add(i)})
+    if duplicates:
+        problems.append("duplicate entity ids: %s" % duplicates[:5])
+    referenced = {int(m.group(1)) for m in re.finditer(r"#(\d+)", text)}
+    missing = sorted(referenced - set(defined))
+    if missing:
+        problems.append("references to undefined ids: %s" % missing[:5])
+    counts = {}
+    for key in ("ADVANCED_FACE", "EDGE_CURVE", "ORIENTED_EDGE", "EDGE_LOOP",
+                "CLOSED_SHELL", "MANIFOLD_SOLID_BREP", "ADVANCED_BREP_SHAPE_REPRESENTATION"):
+        counts[key] = text.count(key)
+    if not counts["MANIFOLD_SOLID_BREP"]:
+        problems.append("no MANIFOLD_SOLID_BREP")
+    if not counts["CLOSED_SHELL"]:
+        problems.append("no CLOSED_SHELL")
+    if counts["ADVANCED_FACE"] == 0:
+        problems.append("no ADVANCED_FACE")
+    return {
+        "ok": not problems,
+        "problems": problems,
+        "counts": counts,
+        "entities": len(defined),
+        "bytes": len(text.encode("utf-8")),
+    }

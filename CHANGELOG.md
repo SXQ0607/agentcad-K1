@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.5.0
+
+- solid: `boolean` object with `op: union | subtract | intersect`, BSP-tree CSG,
+  1e-7 mm tolerance, real cuts instead of mesh merge (`union` keeps its old meaning
+  and is documented as a merge)
+- brep: planar b-rep built from a mesh - coplanar merge, T-vertex stitching,
+  ring winding, manifold and open-ring reporting
+- step: AP214 writer (CLOSED_SHELL + ADVANCED_FACE), structural `check_step`,
+  `agentcad step` subcommand and `--formats stl,obj,step`
+- examples: `boolean.solid.json` (plate - bore - slot = 47,411.527 mm3)
+- docs: `docs/STEP.md` entity mapping, precision budget, gaps; README section on
+  what is actually different from a CAD kernel
+- tests 55 -> 62
+
 ## 0.4.0
 
 - draft: `spline` (Catmull-Rom through points), `hatch` (scanline fill, holes), document-level `blocks` with `insert` (translate / rotate / scale), `frame` (A0-A4 border + title block fields)

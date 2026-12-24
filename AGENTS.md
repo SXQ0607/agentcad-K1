@@ -82,3 +82,19 @@ For draft, declare `layers` at document level before referencing them.
   edit the JSON, then build. Do not redraw from screenshots.
 - Extra solids: `sphere`, `torus`, `prism`, `cone`. Electrical terminals are
   `terminal` objects; wires accept a `tag` for the wire number.
+
+## 9. Cut, then export
+
+- A hole is a boolean, not a union:
+  `{"type":"boolean","op":"subtract","parts":["plate","tool"]}`.
+  `union` merges meshes and keeps the shared volume; only `boolean` removes it.
+- `parts` resolve left to right, so plate minus bore minus slot is one object.
+- A boolean result can be cut again, placed with `transform`, or fused into a
+  larger `union`.
+- STEP: `agentcad step FILE -o DIR` writes one `.step` per root;
+  `build --formats stl,obj,step` does it inside a normal build.
+- STEP surfaces are planar facets. A 48-segment cylinder stays 48 faces, not a
+  CYLINDRICAL_SURFACE. Say that when passing the file to a machinist.
+- `STEP.NOT_CLOSED` means the shell could not be stitched: look for a tool that
+  is tangent to, or coincident with, a face of the target.
+

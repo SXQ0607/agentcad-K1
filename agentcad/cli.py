@@ -137,6 +137,21 @@ def cmd_inspect(args):
     return EXIT_OK if report.ok else EXIT_FAIL
 
 
+def cmd_step(args):
+    doc = _load(args.file)
+    if doc is None:
+        return EXIT_FAIL
+    from .steper import build as build_step
+    out_dir = args.out or os.path.join("out", (doc.name or "step") + "_step")
+    report = build_step(doc, out_dir=out_dir, part=args.part)
+    payload = report.to_dict()
+    payload["kind"] = "step"
+    payload["name"] = doc.name
+    payload["out_dir"] = os.path.abspath(out_dir)
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
 def cmd_import_dxf(args):
     from .dxf_import import run as run_import
     out_json = args.out or (os.path.splitext(os.path.basename(args.file))[0] + ".draft.json")
@@ -211,6 +226,12 @@ def build_parser():
     p.add_argument("-o", "--out", default=None, help="output json path")
     p.add_argument("--build", action="store_true", help="also build the imported document")
     p.set_defaults(func=cmd_import_dxf)
+
+    p = sub.add_parser("step", help="export solids as STEP AP214 b-rep files")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", default=None, help="output directory")
+    p.add_argument("--part", default=None, help="object id to export, default: every root")
+    p.set_defaults(func=cmd_step)
 
     p = sub.add_parser("mcp", help="run the MCP server on stdio")
     p.set_defaults(func=cmd_mcp)

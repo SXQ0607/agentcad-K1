@@ -151,6 +151,20 @@ agentcad batch block.tpl.json sizes.csv -o out/batch
 `insert` 不支持嵌套块；`hatch` 只管多边形环，不认样条当边界。
 干涉只做包围盒相交（报告 `method: bbox`），不是几何求交。
 
+## 布尔与 STEP
+
+| 想做 | 做法 |
+| --- | --- |
+| 挖孔 / 切除 | `{"type":"boolean","op":"subtract","parts":["plate","tool"]}` |
+| 熔合（真有重叠） | `op: union`，注意与旧 `union`（网格合并，不切重叠）不同 |
+| 求交 | `op: intersect` |
+| 出 STEP | `agentcad step FILE -o DIR` 或 `build --formats stl,obj,step` |
+
+- parts 从左到右依次作用；boolean 结果可再被 boolean/transform 引用。
+- STEP 是平面分面 b-rep：圆柱 = 分段平面，不是 CYLINDRICAL_SURFACE。交付时要说清楚。
+- 网格 watertight 与 b-rep 闭合是两件事：T 顶点会让前者为 false，后者仍可为 true。
+- 报 `STEP.NOT_CLOSED` 说明缝合失败：查工具体是否自交或与目标面重合。
+
 ## 硬边界（不许诺做不到的）
 
 - `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳
