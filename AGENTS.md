@@ -98,3 +98,13 @@ For draft, declare `layers` at document level before referencing them.
 - `STEP.NOT_CLOSED` means the shell could not be stitched: look for a tool that
   is tangent to, or coincident with, a face of the target.
 
+## 10. Exact surfaces, and what is still a plan
+
+- `agentcad step FILE -o DIR --surface auto|analytic|faceted`. `auto` writes
+  cylinder and cone primitives as CYLINDRICAL_SURFACE / CONICAL_SURFACE with
+  CIRCLE edges; everything else, booleans included, stays planar facets.
+- Read `parts[i].surface` before telling anyone the file has a round hole. A
+  `polyhedral` part is faceted even if it looks round.
+- STEP import, assemblies and fillets are design documents only
+  (`docs/STEP-IMPORT.md`, `docs/ROUNDING.md`). Do not promise them as features.
+

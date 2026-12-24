@@ -1,5 +1,16 @@
 # Changelog
 
+## 0.6.0
+
+- step: analytic writer - `CYLINDRICAL_SURFACE` / `CONICAL_SURFACE` / `CIRCLE`
+  edges for cylinder and cone primitives (and pure translations of them);
+  `--surface auto|faceted`
+- steper: per-root surface choice, `surface` and `counts` in the report
+- check_step: counts now include the surface and circle entity types
+- docs: `docs/STEP-IMPORT.md` (reader + assembly plan), `docs/ROUNDING.md`
+  (chamfer / fillet / analytic fillet plan)
+- tests 62 -> 67
+
 ## 0.5.0
 
 - solid: `boolean` object with `op: union | subtract | intersect`, BSP-tree CSG,

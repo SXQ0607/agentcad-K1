@@ -725,5 +725,67 @@ class TestBrepAndStep(unittest.TestCase):
             self.assertTrue(report.stats["parts"][0]["closed"])
 
 
+
+
+class TestAnalyticStep(unittest.TestCase):
+    def test_cylinder_is_an_exact_surface(self):
+        from agentcad import analytic_brep
+        from agentcad.exporters.step import check_step, write_step_analytic
+        brep = analytic_brep.cylinder(12, 40)
+        stats = analytic_brep.stats(brep)
+        self.assertEqual(stats["faces"], 3)
+        self.assertEqual(stats["surfaces"], {"cylinder": 1, "plane": 2})
+        self.assertEqual(stats["edge_kinds"], {"circle": 2, "line": 1})
+        with tempfile.TemporaryDirectory() as tmp:
+            path = os.path.join(tmp, "pin.step")
+            write_step_analytic(path, brep, name="pin")
+            check = check_step(path)
+            self.assertTrue(check["ok"], check["problems"])
+            self.assertEqual(check["counts"]["CYLINDRICAL_SURFACE"], 1)
+            self.assertEqual(check["counts"]["CIRCLE"], 2)
+            self.assertEqual(check["counts"]["ADVANCED_FACE"], 3)
+
+    def test_cone_semi_angle_matches_the_wall(self):
+        import math
+        from agentcad import analytic_brep
+        brep = analytic_brep.cone(20, 30)
+        cone = [f for f in brep["faces"] if f["surface"]["kind"] == "cone"][0]
+        self.assertAlmostEqual(cone["surface"]["semi_angle"], math.atan(20 / 30.0), places=9)
+
+    def test_step_report_prefers_analytic_for_a_cylinder(self):
+        from agentcad.steper import build as build_step
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "pin",
+                        "units": "mm",
+                        "objects": [{"id": "pin", "type": "cylinder",
+                                     "radius": 12, "height": 40}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_step(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            part = report.stats["parts"][0]
+            self.assertEqual(part["surface"], "analytic")
+            self.assertEqual(part["counts"]["CYLINDRICAL_SURFACE"], 1)
+
+    def test_faceted_switch_forces_the_polyhedral_path(self):
+        from agentcad.steper import build as build_step
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "pin",
+                        "units": "mm",
+                        "objects": [{"id": "pin", "type": "cylinder",
+                                     "radius": 12, "height": 40}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_step(doc, out_dir=tmp, surface="faceted")
+            self.assertTrue(report.ok, report.errors)
+            part = report.stats["parts"][0]
+            self.assertEqual(part["surface"], "polyhedral")
+            self.assertGreater(part["faces"], 3)
+
+    def test_boolean_result_never_takes_the_analytic_path(self):
+        from agentcad.steper import build as build_step
+        doc = doc_of("boolean.solid.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_step(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(report.stats["parts"][0]["surface"], "polyhedral")
+
+
 if __name__ == "__main__":
     unittest.main()

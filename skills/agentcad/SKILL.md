@@ -165,6 +165,16 @@ agentcad batch block.tpl.json sizes.csv -o out/batch
 - 网格 watertight 与 b-rep 闭合是两件事：T 顶点会让前者为 false，后者仍可为 true。
 - 报 `STEP.NOT_CLOSED` 说明缝合失败：查工具体是否自交或与目标面重合。
 
+## STEP 曲面选择
+
+`agentcad step FILE -o DIR --surface auto|analytic|faceted`
+
+- `auto`（默认）：圆柱/圆锥走解析面（CYLINDRICAL_SURFACE / CONICAL_SURFACE + CIRCLE），其余走分面。
+- `faceted`：一律分面，面数 = 分段数 + 2，适合只认三角面的下游。
+- 布尔结果永远是分面；要真圆柱，请直接用 cylinder/cone 原语。
+- 报里的 `surface` 字段说明走了哪条路，`counts` 给出各类实体数量。
+- 导入与装配、倒角的方案见 `docs/STEP-IMPORT.md` 与 `docs/ROUNDING.md`（均为方案，未实现）。
+
 ## 硬边界（不许诺做不到的）
 
 - `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳

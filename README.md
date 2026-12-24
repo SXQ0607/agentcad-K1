@@ -310,6 +310,31 @@ wrapper. See `docs/STEP.md` for the entity mapping, the precision budget and
 what is still missing. Measured on the cut bracket: 50 faces, 2,386 entities,
 93 KB, and a structural self check that passes.
 
+## Exact surfaces in STEP
+
+0.6.0 closes the largest gap left in the writer. A cylinder is no longer a
+64-facet ring: primitives are written with `CYLINDRICAL_SURFACE` and
+`CONICAL_SURFACE` plus `CIRCLE` edges, which is what a real kernel produces.
+
+```bash
+agentcad step FILE -o out/step                    # auto: exact when possible
+agentcad step FILE -o out/step --surface faceted  # force facets
+```
+
+| Part | Faces | Surfaces | Edges | Entities |
+| --- | --- | --- | --- | --- |
+| cylinder D24 x 40 | 3 | 1 cylindrical + 2 plane | 2 circle + 1 seam | 59 |
+| cone D40 to D12 x 30 | 3 | 1 conical + 2 plane | 2 circle + 1 seam | 60 |
+| cut bracket (boolean) | 50 | all plane | linear | 2,386 |
+
+Booleans stay polyhedral on purpose: a triangle soup does not remember which
+triangles used to lie on a cylinder, and inventing a surface there would be a
+lie. `--surface faceted` forces the old path when a downstream tool prefers it.
+
+Two design documents accompany this: `docs/STEP-IMPORT.md` (reader and assembly
+tree, with the entity subset and round-trip acceptance) and `docs/ROUNDING.md`
+(chamfer, fillet, analytic fillet - three stages, each usable alone).
+
 ## MCP
 
 ```json

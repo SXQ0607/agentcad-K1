@@ -241,7 +241,8 @@ def check_step(path):
         problems.append("references to undefined ids: %s" % missing[:5])
     counts = {}
     for key in ("ADVANCED_FACE", "EDGE_CURVE", "ORIENTED_EDGE", "EDGE_LOOP",
-                "CLOSED_SHELL", "MANIFOLD_SOLID_BREP", "ADVANCED_BREP_SHAPE_REPRESENTATION"):
+                "CLOSED_SHELL", "MANIFOLD_SOLID_BREP", "ADVANCED_BREP_SHAPE_REPRESENTATION",
+                "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "CIRCLE"):
         counts[key] = text.count(key)
     if not counts["MANIFOLD_SOLID_BREP"]:
         problems.append("no MANIFOLD_SOLID_BREP")
@@ -256,3 +257,132 @@ def check_step(path):
         "entities": len(defined),
         "bytes": len(text.encode("utf-8")),
     }
+
+
+class _AnalyticWriter(_Writer):
+    """Same scaffolding as _Writer, plus exact surfaces and circle edges."""
+
+    def __init__(self, brep, name):
+        _Writer.__init__(self, {"vertices": brep["vertices"], "faces": []}, name)
+        self.model = brep
+        self.edge_ids = {}
+
+    def surface(self, spec):
+        kind = spec["kind"]
+        if kind == "plane":
+            return self.emit("PLANE('',#%d)"
+                             % self.placement(spec["origin"], spec["normal"],
+                                              _perpendicular(spec["normal"])))
+        if kind == "cylinder":
+            place = self.placement(spec["origin"], spec["axis"], spec["ref"])
+            return self.emit("CYLINDRICAL_SURFACE('',#%d,%s)"
+                             % (place, _real(spec["radius"])))
+        if kind == "cone":
+            place = self.placement(spec["origin"], spec["axis"], spec["ref"])
+            return self.emit("CONICAL_SURFACE('',#%d,%s,%s)"
+                             % (place, _real(spec["radius"]), _real(spec["semi_angle"])))
+        raise ValueError("unknown surface kind %r" % (kind,))
+
+    def analytic_edge(self, index):
+        got = self.edge_ids.get(index)
+        if got is not None:
+            return got
+        edge = self.model["edges"][index]
+        if edge["kind"] == "line":
+            pa = self.model["vertices"][edge["a"]]
+            pb = self.model["vertices"][edge["b"]]
+            line = self.emit("LINE('',#%d,#%d)"
+                             % (self.point(pa), self.vector(geom.v_sub(pb, pa))))
+            got = self.emit("EDGE_CURVE('',#%d,#%d,#%d,.T.)"
+                            % (self.vertex(pa), self.vertex(pb), line))
+        else:
+            place = self.placement(edge["center"], edge["axis"], edge["ref"])
+            circle = self.emit("CIRCLE('',#%d,%s)" % (place, _real(edge["radius"])))
+            point = self.model["vertices"][edge["a"]]
+            vertex = self.vertex(point)
+            got = self.emit("EDGE_CURVE('',#%d,#%d,#%d,.T.)" % (vertex, vertex, circle))
+        self.edge_ids[index] = got
+        return got
+
+    def analytic_face(self, face):
+        bounds = []
+        for position, loop in enumerate(face["loops"]):
+            oriented = []
+            for (index, same) in loop:
+                curve = self.analytic_edge(index)
+                oriented.append(self.emit("ORIENTED_EDGE('',*,*,#%d,%s)"
+                                          % (curve, ".T." if same else ".F.")))
+            edge_loop = self.emit("EDGE_LOOP('',(%s))"
+                                  % ",".join("#%d" % oid for oid in oriented))
+            name = "FACE_OUTER_BOUND" if position == 0 else "FACE_BOUND"
+            bounds.append(self.emit("%s('',#%d,.T.)" % (name, edge_loop)))
+        surface = self.surface(face["surface"])
+        return self.emit("ADVANCED_FACE('',(%s),#%d,.T.)"
+                         % (",".join("#%d" % b for b in bounds), surface))
+
+
+def write_step_analytic(path, brep, name="", author="", organisation="",
+                        version="", timestamp=None):
+    """Write an analytic b-rep (exact cylinders, cones, planes)."""
+    if timestamp is None:
+        import datetime
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    label = name or "part"
+    writer = _AnalyticWriter(brep, label)
+
+    context = writer.emit("APPLICATION_CONTEXT('automotive design')")
+    writer.emit("APPLICATION_PROTOCOL_DEFINITION('international standard',"
+                "'automotive_design',2000,#%d)" % context)
+    product_context = writer.emit("PRODUCT_CONTEXT('',#%d,'mechanical')" % context)
+    product = writer.emit("PRODUCT('%s','%s','',(#%d))"
+                          % (_text(label), _text(label), product_context))
+    formation = writer.emit("PRODUCT_DEFINITION_FORMATION('','',#%d)" % product)
+    definition_context = writer.emit("PRODUCT_DEFINITION_CONTEXT('part definition',"
+                                     "#%d,'design')" % context)
+    definition = writer.emit("PRODUCT_DEFINITION('design','',#%d,#%d)"
+                             % (formation, definition_context))
+    definition_shape = writer.emit("PRODUCT_DEFINITION_SHAPE('','',#%d)" % definition)
+
+    length_unit = writer.emit("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))")
+    angle_unit = writer.emit("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")
+    solid_angle_unit = writer.emit("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")
+    uncertainty = writer.emit("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),"
+                              "#%d,'distance_accuracy_value','')" % length_unit)
+    representation_context = writer.emit(
+        "(GEOMETRIC_REPRESENTATION_CONTEXT(3)"
+        "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#%d))"
+        "GLOBAL_UNIT_ASSIGNED_CONTEXT((#%d,#%d,#%d))"
+        "REPRESENTATION_CONTEXT('',''))"
+        % (uncertainty, length_unit, angle_unit, solid_angle_unit))
+
+    faces = [writer.analytic_face(face) for face in brep["faces"]]
+    shell = writer.emit("CLOSED_SHELL('',(%s))"
+                        % ",".join("#%d" % fid for fid in faces))
+    solid = writer.emit("MANIFOLD_SOLID_BREP('%s',#%d)" % (_text(label), shell))
+    axes = writer.placement((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+    representation = writer.emit(
+        "ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#%d,#%d),#%d)"
+        % (_text(label), solid, axes, representation_context))
+    writer.emit("SHAPE_DEFINITION_REPRESENTATION(#%d,#%d)" % (definition_shape, representation))
+
+    header = "\n".join([
+        "ISO-10303-21;",
+        "HEADER;",
+        "FILE_DESCRIPTION(('agentcad analytic b-rep'),'2;1');",
+        "FILE_NAME('%s','%s',('%s'),('%s'),'agentcad %s','agentcad','');"
+        % (_text(label), timestamp, _text(author), _text(organisation), _text(version)),
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+        "ENDSEC;",
+        "DATA;",
+    ])
+    body = "\n".join(header.split("\n") + writer.entities + [
+        "ENDSEC;",
+        "END-ISO-10303-21;",
+    ]) + "\n"
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
+    return {"entities": len(writer.entities), "faces": len(faces),
+            "bytes": len(body.encode("utf-8"))}

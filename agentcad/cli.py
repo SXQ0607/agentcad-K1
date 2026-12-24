@@ -143,7 +143,7 @@ def cmd_step(args):
         return EXIT_FAIL
     from .steper import build as build_step
     out_dir = args.out or os.path.join("out", (doc.name or "step") + "_step")
-    report = build_step(doc, out_dir=out_dir, part=args.part)
+    report = build_step(doc, out_dir=out_dir, part=args.part, surface=args.surface)
     payload = report.to_dict()
     payload["kind"] = "step"
     payload["name"] = doc.name
@@ -231,6 +231,8 @@ def build_parser():
     p.add_argument("file")
     p.add_argument("-o", "--out", default=None, help="output directory")
     p.add_argument("--part", default=None, help="object id to export, default: every root")
+    p.add_argument("--surface", default="auto", choices=("auto", "analytic", "faceted"),
+                   help="auto: exact surfaces for cylinders and cones, facets otherwise")
     p.set_defaults(func=cmd_step)
 
     p = sub.add_parser("mcp", help="run the MCP server on stdio")

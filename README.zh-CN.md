@@ -265,6 +265,28 @@ parts 从左到右依次作用：板减孔再减槽。实测 `examples/boolean.s
 包一层 STEP 外壳。实体映射、精度预算和缺口见 `docs/STEP.md`。实测切孔后的支架：
 50 个面、2,386 个实体、93 KB，结构自检通过。
 
+## STEP 里的真曲面
+
+0.6.0 补上了写出侧最大的一个缺口。圆柱不再是一圈 64 个平面：原语直接写成
+`CYLINDRICAL_SURFACE` / `CONICAL_SURFACE` 加 `CIRCLE` 边，跟真内核产出的一致。
+
+```bash
+agentcad step FILE -o out/step                    # auto：能精确就精确
+agentcad step FILE -o out/step --surface faceted  # 强制分面
+```
+
+| 零件 | 面 | 曲面类型 | 边 | 实体 |
+| --- | --- | --- | --- | --- |
+| 圆柱 Ø24×40 | 3 | 1 圆柱 + 2 平面 | 2 圆 + 1 缝线 | 59 |
+| 圆锥 Ø40→Ø12×30 | 3 | 1 圆锥 + 2 平面 | 2 圆 + 1 缝线 | 60 |
+| 切孔支架（布尔结果） | 50 | 全平面 | 全直线 | 2,386 |
+
+布尔结果刻意保持分面：三角汤不记得哪些三角形曾经属于一个圆柱，凭空造一个曲面
+就是撒谎。下游更认分面时可用 `--surface faceted` 走回旧路径。
+
+另附两份方案文档：`docs/STEP-IMPORT.md`（读取器与装配树，含实体子集与
+round-trip 验收）与 `docs/ROUNDING.md`（倒角、倒圆、解析倒圆三段，各自可独立使用）。
+
 ## MCP 接入
 
 ```json
