@@ -15,6 +15,7 @@ from ..build_util import register_file, safe_name
 from ..exporters.dxf import write_dxf
 from ..exporters.svg import SvgCanvas
 from ..exporters.tables import write_json
+from .draft_extra import frame_entities, hatch_entities, insert_objects, spline_entities
 
 DEFAULT_LAYER = {"id": "0", "name": "0", "color": "white"}
 LAYER_COLORS = {
@@ -131,6 +132,32 @@ def validate(doc):
             if not str(obj.get("text", "")).strip():
                 rep.error("DRAFT.TEXT_EMPTY", "%s.text must not be empty" % oid,
                           obj=oid, field="text")
+        elif t == "spline":
+            pts = obj.get("points")
+            if not isinstance(pts, list) or len(pts) < 2:
+                rep.error("OBJ.FIELD_TYPE", "%s.points needs at least 2 points" % oid,
+                          obj=oid, field="points")
+        elif t == "hatch":
+            boundary = obj.get("boundary")
+            if not isinstance(boundary, list) or len(boundary) < 3:
+                rep.error("DRAFT.HATCH_INVALID",
+                          "%s.boundary needs a polygon or a list of polygons" % oid,
+                          obj=oid, field="boundary")
+            spacing = obj.get("spacing", 5.0)
+            if isinstance(spacing, bool) or not isinstance(spacing, (int, float)) or spacing <= 0:
+                rep.error("DRAFT.HATCH_INVALID", "%s.spacing must be greater than 0" % oid,
+                          obj=oid, field="spacing")
+        elif t == "insert":
+            bid = obj.get("block")
+            if not bid or bid not in doc.blocks:
+                rep.error("DRAFT.BLOCK_UNKNOWN",
+                          "%s.block %r is not defined in document.blocks" % (oid, bid),
+                          obj=oid, field="block",
+                          hint="known blocks: %s" % ", ".join(sorted(doc.blocks)))
+        elif t == "frame":
+            if str(obj.get("size", "A4")).upper() not in ("A0", "A1", "A2", "A3", "A4"):
+                rep.error("DRAFT.FRAME_INVALID", "%s.size must be A0..A4" % oid,
+                          obj=oid, field="size")
         elif t == "pattern":
             mode = obj.get("mode")
             if mode not in ("linear", "circular"):
@@ -389,6 +416,8 @@ def entities(doc):
             expanded.extend(_pattern_copies(doc, obj))
         elif obj.get("id") in pattern_targets:
             continue
+        elif obj.get("type") == "insert":
+            expanded.extend(insert_objects(doc, obj))
         else:
             expanded.append(obj)
 
@@ -439,6 +468,22 @@ def entities(doc):
                 if ent["type"] == "LINE":
                     note_point(ent["a"]); note_point(ent["b"])
                 elif ent["type"] == "TEXT":
+                    note_point(ent["at"])
+        elif t == "spline":
+            for ent in spline_entities(obj, layer):
+                ents.append(ent)
+                for pt in ent["points"]:
+                    note_point(pt)
+        elif t == "hatch":
+            for ent in hatch_entities(obj, layer):
+                ents.append(ent)
+                note_point(ent["a"]); note_point(ent["b"])
+        elif t == "frame":
+            for ent in frame_entities(obj, layer):
+                ents.append(ent)
+                if ent["type"] == "LINE":
+                    note_point(ent["a"]); note_point(ent["b"])
+                else:
                     note_point(ent["at"])
 
     if not xs:

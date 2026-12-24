@@ -146,6 +146,61 @@ Connectivity is derived by union-find, never stored. The netlist, the BOM and th
 
 Extents are computed from geometry, so nothing falls outside the frame. DXF is written as AC1009 (R12), the dialect every CAD package still opens.
 
+## Blocks, frames, splines and hatching
+
+Four more 2D objects, so a real drawing can be built without a drafting GUI.
+
+**Blocks and inserts** - define geometry once, stamp it many times:
+
+```json
+{ "blocks": { "bolt": [ {"id":"ring","type":"circle","c":[0,0],"r":4} ] },
+  "objects": [ { "id":"B1","type":"insert","block":"bolt",
+                 "translate":[60,75], "rotate":0, "scale":2 } ] }
+```
+
+`translate`, `rotate`, `scale` and `origin` are applied to every member; member ids are rewritten to ```<insert_id>_<n>``` so two inserts of one block never collide. Nested inserts are ignored on purpose - visible recursion is worse than a missing feature.
+
+**Splines** - Catmull-Rom through the given points, `resolution` samples per span, optional `closed`:
+
+```json
+{ "id":"S1","type":"spline","points":[[40,160],[70,185],[110,150],[150,180]],"resolution":10 }
+```
+
+**Hatching** - scanline fill of a boundary, with holes:
+
+```json
+{ "id":"H","type":"hatch","spacing":6,"angle":45,
+  "boundary":[[45,65],[155,65],[155,135],[45,135]] }
+```
+
+`boundary` is one ring or a list of rings (outer first, then holes); crossings are sorted and paired by the even-odd rule, so a hole stays empty. Output is plain LINE entities - every DXF reader draws them.
+
+**Drawing frames** - A0 to A4, border, and a title block with fields:
+
+```json
+{ "id":"F","type":"frame","size":"A4","landscape":true,
+  "fields":{"title":"BRACKET PLATE","number":"A-102","material":"6061-T6",
+            "scale":"1:1","date":"2026-12-24","author":"SXQ0607"} }
+```
+
+Frame margin is 25 mm on the binding edge and 10 mm elsewhere; the title block is 180 x 40 mm in the lower right corner. Measured on `examples/framed.draft.json`: 19 entities on one sheet (frame, border, title table, part outline, 4 bolt inserts, hatch, spline, note).
+
+## Cross-sheet pages and assembly interference
+
+**Sheets in electrical drawings** - `device` and `terminal` take a `sheet` field. Terminals without a `label` are numbered `X1`, `X2`, ... in order of appearance. A wire whose endpoints sit on different sheets is drawn in red and labelled `X1 >2`; the SVG puts the sheet number in the corner of every device. `connections.csv` grew two columns:
+
+```
+tag,wire,from,to,net,from_sheet,to_sheet
+```
+
+**Interference between parts** - `inspect` used to look at one part. Point it at an assembly and it now checks every root pair:
+
+```bash
+agentcad inspect examples/assembly.solid.json -o out/asm
+```
+
+Each overlapping pair is reported with the intersecting bounding box and its overlap volume, plus the warning `INSPECT.INTERFERENCE`. Measured on the assembly example: three pairs (16000 / 1536 / 2560 mm3). The method is `bbox` and the report says so - a bounding box overlap is a suspicion to check, not proof of a collision.
+
 ## Views, patterns and batch
 
 Three jobs that are tedious in a GUI and one line here.

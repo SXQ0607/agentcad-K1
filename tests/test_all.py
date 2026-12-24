@@ -518,7 +518,119 @@ class TestTerminal(unittest.TestCase):
             nets = {n["name"]: set(n["pins"]) for n in report.stats["nets"]}
             self.assertEqual(nets["A"], {"U1.1", "X1.1"})
             with open(os.path.join(tmp, "connections.csv"), "r", encoding="utf-8-sig") as fh:
-                self.assertEqual(fh.readline().strip(), "tag,wire,from,to,net")
+                self.assertEqual(fh.readline().strip(),
+                                 "tag,wire,from,to,net,from_sheet,to_sheet")
+
+
+
+class TestExtra2D(unittest.TestCase):
+    def test_spline_samples_through_points(self):
+        from agentcad.domains.draft_extra import spline_points
+        pts = spline_points([[0, 0], [10, 10], [20, 0]], 8)
+        self.assertGreater(len(pts), 10)
+        self.assertAlmostEqual(pts[-1][0], 20.0, places=6)
+        self.assertAlmostEqual(pts[-1][1], 0.0, places=6)
+
+    def test_hatch_fills_inside_polygon(self):
+        from agentcad.domains.draft_extra import hatch_segments
+        segs = hatch_segments([[0, 0], [40, 0], [40, 40], [0, 40]], 5.0, 0.0)
+        self.assertGreater(len(segs), 5)
+        for (p1, p2) in segs:
+            self.assertAlmostEqual(p1[1], p2[1], places=6)
+            self.assertGreaterEqual(min(p1[0], p2[0]), -1e-6)
+            self.assertLessEqual(max(p1[0], p2[0]), 40.0 + 1e-6)
+
+    def test_hatch_skips_the_hole(self):
+        from agentcad.domains.draft_extra import hatch_segments
+        outer = [[0, 0], [40, 0], [40, 40], [0, 40]]
+        hole = [[15, 15], [25, 15], [25, 25], [15, 25]]
+        segs = hatch_segments([outer, hole], 2.0, 0.0)
+        for (p1, p2) in segs:
+            y = p1[1]
+            if 15.0 < y < 25.0:
+                self.assertFalse(min(p1[0], p2[0]) < 15.0 and max(p1[0], p2[0]) > 25.0)
+
+    def test_insert_translate_and_scale_a_block(self):
+        doc = Document({"schema": "agentcad/1", "kind": "draft", "name": "ins",
+                        "layers": [{"id": "0"}],
+                        "blocks": {"bolt": [{"id": "b1", "type": "circle",
+                                             "c": [0, 0], "r": 5}]},
+                        "objects": [{"id": "i1", "type": "insert", "block": "bolt",
+                                     "translate": [30, 40], "scale": 2}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertEqual(report.stats["entities"], 1)
+            with open(os.path.join(tmp, "ins.dxf"), "r", encoding="ascii") as fh:
+                text = fh.read()
+            self.assertIn("CIRCLE", text)
+            self.assertIn("30.000000", text)
+            self.assertIn("10.000000", text)
+
+    def test_unknown_block_is_reported(self):
+        doc = Document({"schema": "agentcad/1", "kind": "draft", "name": "x", "objects": [
+            {"id": "i1", "type": "insert", "block": "ghost"}]})
+        do_validate(doc)
+        self.assertIn("DRAFT.BLOCK_UNKNOWN", [e["code"] for e in doc.report.errors])
+
+    def test_frame_draws_border_and_title_fields(self):
+        doc = Document({"schema": "agentcad/1", "kind": "draft", "name": "sheet",
+                        "layers": [{"id": "frame"}],
+                        "objects": [{"id": "f", "type": "frame", "size": "A4",
+                                     "landscape": True, "layer": "frame",
+                                     "fields": {"title": "BRACKET", "number": "A-102",
+                                                "scale": "1:1"}}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertGreaterEqual(report.stats["entities"], 18)
+            with open(os.path.join(tmp, "sheet.dxf"), "r", encoding="ascii") as fh:
+                text = fh.read()
+            self.assertIn("A-102", text)
+
+
+class TestAssemblyInspect(unittest.TestCase):
+    def test_overlapping_bounding_boxes_are_reported(self):
+        from agentcad.inspect import build as build_inspect
+        doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "asm", "objects": [
+            {"id": "a", "type": "box", "size": [40, 40, 20]},
+            {"id": "b", "type": "box", "size": [40, 40, 20], "center": False}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_inspect(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            pairs = report.stats["report"]["interference"]["pairs"]
+            self.assertEqual(len(pairs), 1)
+            self.assertAlmostEqual(pairs[0]["overlap_volume"], 4000.0, delta=1.0)
+            self.assertIn("INSPECT.INTERFERENCE", [w["code"] for w in report.warnings])
+
+    def test_single_part_has_no_interference_block(self):
+        from agentcad.inspect import build as build_inspect
+        doc = doc_of("bracket.solid.json")
+        with tempfile.TemporaryDirectory() as tmp:
+            report = build_inspect(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            self.assertNotIn("interference", report.stats["report"])
+
+
+class TestSheetAndTerminals(unittest.TestCase):
+    def test_sheet_columns_and_auto_terminal_label(self):
+        doc = Document({"schema": "agentcad/1", "kind": "ecad", "name": "s", "objects": [
+            {"id": "U1", "type": "device", "part": "P1", "pins": ["1", "2"],
+             "sheet": "1", "place": [10, 10]},
+            {"id": "X1", "type": "terminal", "part": "TB-2", "pins": ["1", "2"],
+             "sheet": "2", "place": [90, 10]},
+            {"id": "w1", "type": "wire", "from": "U1.1", "to": "X1.1", "net": "A"}]})
+        with tempfile.TemporaryDirectory() as tmp:
+            report = do_build(doc, out_dir=tmp)
+            self.assertTrue(report.ok, report.errors)
+            with open(os.path.join(tmp, "connections.csv"), "r", encoding="utf-8-sig") as fh:
+                rows = fh.read().strip().splitlines()
+            self.assertEqual(rows[0], "tag,wire,from,to,net,from_sheet,to_sheet")
+            self.assertEqual(rows[1].split(",")[-2:], ["1", "2"])
+            with open(os.path.join(tmp, "s_schematic.svg"), "r", encoding="utf-8") as fh:
+                svg = fh.read()
+            self.assertIn("X1", svg)
+            self.assertIn("&gt;2", svg)
 
 
 if __name__ == "__main__":

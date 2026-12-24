@@ -1,0 +1,55 @@
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "assembly",
+  "units": "mm",
+  "objects": [
+    {
+      "id": "base",
+      "type": "box",
+      "size": [
+        80,
+        50,
+        10
+      ],
+      "center": false
+    },
+    {
+      "id": "cover",
+      "type": "box",
+      "size": [
+        80,
+        50,
+        10
+      ],
+      "center": false
+    },
+    {
+      "id": "cover_at",
+      "type": "transform",
+      "target": "cover",
+      "translate": [
+        0,
+        0,
+        6
+      ]
+    },
+    {
+      "id": "boss",
+      "type": "cylinder",
+    "radius": 8,
+    "height": 24,
+      "center": false
+    },
+    {
+      "id": "boss_at",
+      "type": "transform",
+      "target": "boss",
+      "translate": [
+        20,
+        25,
+        4
+      ]
+    }
+  ]
+}

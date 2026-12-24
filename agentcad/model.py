@@ -142,6 +142,30 @@ SPECS = {
             "required": ["a", "b"],
             "optional": {"offset": "number", "text": "string override", "layer": "layer id"},
         },
+        "spline": {
+            "desc": "Catmull-Rom spline through points, emitted as a polyline.",
+            "required": ["points"],
+            "optional": {"resolution": "int per segment (default 12)", "closed": "bool",
+                         "layer": "layer id"},
+        },
+        "hatch": {
+            "desc": "Scanline hatch inside a polygon (or a list of polygons for holes).",
+            "required": ["boundary"],
+            "optional": {"spacing": "number (default 5)", "angle": "degrees (default 45)",
+                         "layer": "layer id"},
+        },
+        "insert": {
+            "desc": "Place a block defined in document.blocks. Supports translate, rotate, scale.",
+            "required": ["block"],
+            "optional": {"translate": "[x,y]", "rotate": "degrees", "scale": "number",
+                         "origin": "[x,y] block base point", "layer": "layer id override"},
+        },
+        "frame": {
+            "desc": "Drawing sheet frame with a title block (A0..A4).",
+            "required": ["size"],
+            "optional": {"landscape": "bool", "origin": "[x,y]", "fields": "dict of title fields",
+                         "layer": "layer id"},
+        },
         "leader": {
             "desc": "Leader: polyline through points, horizontal shoulder, text at the end.",
             "required": ["points", "text"],
@@ -171,6 +195,7 @@ class Document:
         self.meta = {}
         self.objects = []
         self.layers = []
+        self.blocks = {}
         self._by_id = {}
         self._validate_header()
         self._index()
@@ -227,6 +252,11 @@ class Document:
             for layer in layers:
                 if isinstance(layer, dict) and layer.get("id"):
                     self.layers.append(layer)
+        blocks = raw.get("blocks", {})
+        if isinstance(blocks, dict):
+            for bid, members in blocks.items():
+                if isinstance(members, list):
+                    self.blocks[str(bid)] = [m for m in members if isinstance(m, dict)]
         objects = raw.get("objects")
         if not isinstance(objects, list):
             self.report.error("DOC.OBJECTS_MISSING", "objects must be a list",

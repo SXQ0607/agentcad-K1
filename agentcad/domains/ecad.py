@@ -282,6 +282,15 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
         maxx = max(maxx, place[0] + size[0])
         miny = min(miny, place[1])
         maxy = max(maxy, place[1] + size[1])
+    labels = {}
+    terminal_i = 0
+    for dev in devices:
+        label = dev.get("label")
+        if not label and dev.get("type") == "terminal":
+            terminal_i += 1
+            label = "X%d" % terminal_i
+        labels[dev["id"]] = label or dev["id"]
+    sheet_of = {dev["id"]: str(dev.get("sheet", "") or "") for dev in devices}
     if not devices:
         minx, miny, maxx, maxy = 0.0, 0.0, 120.0, 80.0
 
@@ -301,7 +310,10 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
             place, size = info["place"], info["size"]
             canvas.rect(place, size[0], size[1], color="#1b1b1b", width=0.5, fill="#fbfbfb")
             canvas.text((place[0] + 1.5, place[1] + size[1] - 5.0),
-                        dev.get("label") or oid, height=3.2, color="#1b1b1b")
+                        labels.get(oid, oid), height=3.2, color="#1b1b1b")
+            if sheet_of.get(oid):
+                canvas.text((place[0] + size[0] - 1.5, place[1] + size[1] - 5.0),
+                            "S" + sheet_of[oid], height=2.2, color="#666666", anchor="end")
             canvas.text((place[0] + 1.5, place[1] + 2.0),
                         dev.get("part", ""), height=2.2, color="#555555")
             for pin, pt in info["pins"].items():
@@ -328,8 +340,15 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
             midy = max(pts[2][1], pts[3][1])
             lift = 1.6 + (wire_i % 3) * 1.6
             label = obj.get("net") or net_of_pin.get(obj.get("from"), "")
+            f_dev = (obj.get("from") or "").partition(".")[0]
+            t_dev = (obj.get("to") or "").partition(".")[0]
+            sf, st = sheet_of.get(f_dev, ""), sheet_of.get(t_dev, "")
+            cross = sf and st and sf != st
+            if cross:
+                label = "%s >%s" % (label, st) if label else ">%s" % st
             if label:
-                canvas.text((midx2 + 1.0, midy + lift), label, height=2.0, color="#0b6bcb")
+                canvas.text((midx2 + 1.0, midy + lift), label, height=2.0,
+                            color="#b3261e" if cross else "#0b6bcb")
         for note in doc.of_type("note"):
             place = _place(rep, note, note["id"])
             canvas.text(place, note.get("text"), height=3.0, color="#444444")
@@ -362,10 +381,13 @@ def build(doc, out_dir, formats=("svg", "netlist", "bom", "connections")):
         rows = []
         for i, obj in enumerate(doc.of_type("wire")):
             tag = obj.get("tag") or ("W%d" % (i + 1))
+            f_dev = (obj.get("from") or "").partition(".")[0]
+            t_dev = (obj.get("to") or "").partition(".")[0]
             rows.append([tag, obj.get("id"), obj.get("from"), obj.get("to"),
-                         obj.get("net") or net_of_pin.get(obj.get("from"), "")])
+                         obj.get("net") or net_of_pin.get(obj.get("from"), ""),
+                         sheet_of.get(f_dev, ""), sheet_of.get(t_dev, "")])
         path = os.path.join(out_dir, "connections.csv")
-        write_csv(path, ["tag", "wire", "from", "to", "net"], rows)
+        write_csv(path, ["tag", "wire", "from", "to", "net", "from_sheet", "to_sheet"], rows)
         register_file(rep, path, out_dir, "csv")
 
     rep.stats.update({

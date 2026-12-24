@@ -103,6 +103,32 @@ def build(doc, out_dir, part=None, formats=("json",)):
     mesh.compact()
 
     data = analyse(mesh)
+    if part is None and len(roots) > 1:
+        boxes = []
+        cache = {oid: mesh}
+        for root in roots:
+            other = mesh if root["id"] == oid else solid.mesh_of(doc, root["id"], cache, set())
+            if other is None or not other.tris:
+                continue
+            lo, hi = other.bounds()
+            boxes.append((root["id"], lo, hi))
+        pairs = []
+        for i in range(len(boxes)):
+            for j in range(i + 1, len(boxes)):
+                ida, loa, hia = boxes[i]
+                idb, lob, hib = boxes[j]
+                lo = [max(loa[k], lob[k]) for k in range(3)]
+                hi = [min(hia[k], hib[k]) for k in range(3)]
+                if all(hi[k] - lo[k] > 1e-6 for k in range(3)):
+                    vol = (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])
+                    pairs.append({"a": ida, "b": idb, "overlap_volume": round(vol, 3),
+                                  "bbox": {"min": [round(v, 3) for v in lo],
+                                           "max": [round(v, 3) for v in hi]}})
+        data["interference"] = {"method": "bbox", "pairs": pairs}
+        if pairs:
+            rep.warn("INSPECT.INTERFERENCE",
+                     "%d part pair(s) overlap by bounding box" % len(pairs),
+                     data={"pairs": pairs})
     data["name"] = doc.name
     data["part"] = oid
     data["units"] = doc.units

@@ -136,6 +136,21 @@ agentcad batch block.tpl.json sizes.csv -o out/batch
 - 改图：`agentcad import-dxf FILE -o OUT.json --build`，把别人的 DXF 读成 draft 文档再改，不要照着截图重画。支持 LINE / CIRCLE / ARC / TEXT / POLYLINE / LWPOLYLINE，不支持的类型记 `IMPORT.UNSUPPORTED` 警告。
 - 电气：器件类型多了 `terminal`（端子排）；`wire` 可用 `tag` 指定线号，缺省自动 W1..Wn，`connections.csv` 首列就是 tag。
 
+## 块、图框、样条、剖面线、跨页、干涉
+
+| 想做 | 对象 | 必填 | 可选 |
+| --- | --- | --- | --- |
+| 复用几何 | 文档顶层 `blocks` + `insert` | `block` | `translate` `rotate` `scale` `origin` |
+| 过点曲线 | `spline` | `points`(>=2) | `resolution`(12) `closed` |
+| 填充 | `hatch` | `boundary`（单环或环列表） | `spacing`(5) `angle`(45) |
+| 出图框 | `frame` | `size`(A0–A4) | `landscape` `origin` `fields` |
+| 电气分页 | `device`/`terminal` 的 `sheet` | - | `label`（缺省自动 X1…） |
+| 装配干涉 | `inspect <装配>.solid.json` | - | - |
+
+`frame.fields` 键固定：`title` `number` `material` `scale` `date` `author`。
+`insert` 不支持嵌套块；`hatch` 只管多边形环，不认样条当边界。
+干涉只做包围盒相交（报告 `method: bbox`），不是几何求交。
+
 ## 硬边界（不许诺做不到的）
 
 - `union` 是**网格合并**，不是布尔运算：重叠部分不会真正融合，仍是两个壳

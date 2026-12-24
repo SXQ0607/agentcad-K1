@@ -113,6 +113,55 @@ agentcad mcp                      # 启动 stdio MCP server
 
 外框范围从几何自动计算，不会有图形跑到框外。DXF 写成 AC1009（R12），这是至今所有 CAD 都还能直接打开的方言。
 
+## 块、图框、样条与剖面线
+
+二维又补了四种对象，不用开制图软件也能出一张完整图纸。
+
+**块与插入**：几何只定义一次，到处盖印。
+
+```json
+{ "blocks": { "bolt": [ {"id":"ring","type":"circle","c":[0,0],"r":4} ] },
+  "objects": [ { "id":"B1","type":"insert","block":"bolt",
+                 "translate":[60,75], "rotate":0, "scale":2 } ] }
+```
+
+`translate`、`rotate`、`scale`、`origin` 作用于块内每个成员；成员 id 被重写成 ```<insert_id>_<n>```，同一块插两次也不会撞名。嵌套插入被刻意忽略——看得见的递归比缺一个功能更糟。
+
+**样条**：Catmull-Rom 过点插值，`resolution` 控制每段采样，`closed` 可闭环。
+
+```json
+{ "id":"S1","type":"spline","points":[[40,160],[70,185],[110,150],[150,180]],"resolution":10 }
+```
+
+**剖面线**：扫描线填充，支持带孔的环。
+
+```json
+{ "id":"H","type":"hatch","spacing":6,"angle":45,
+  "boundary":[[45,65],[155,65],[155,135],[45,135]] }
+```
+
+`boundary` 可以是单环，也可以是环的列表（先外环再孔）；交点排序后按奇偶规则成段，孔内自然留空。输出是普通 LINE 实体，任何 DXF 阅读器都能画。
+
+**图框**：A0–A4，带内外框和标题栏字段。
+
+```json
+{ "id":"F","type":"frame","size":"A4","landscape":true,
+  "fields":{"title":"BRACKET PLATE","number":"A-102","material":"6061-T6",
+            "scale":"1:1","date":"2026-12-24","author":"SXQ0607"} }
+```
+
+装订边 25 mm、其余 10 mm；标题栏 180×40 mm 在右下角。实测 `examples/framed.draft.json`：一张图纸 19 个实体（图框、内框、标题栏、零件轮廓、4 个螺栓块、剖面线、样条、文字）。
+
+## 跨页页码与装配干涉
+
+**电气分页**：`device` 与 `terminal` 增加 `sheet` 字段。端子没有 `label` 时按出现顺序自动编号 `X1`、`X2`……两端不在同一页的导线画成红色并标注 `X1 >2`；SVG 里每个器件右下角带页码。`connections.csv` 多两列：
+
+```
+tag,wire,from,to,net,from_sheet,to_sheet
+```
+
+**零件干涉**：`inspect` 以前只看单件，现在指向装配体时会两两检查根对象：每一对重叠给出相交包围盒与重叠体积，并报 `INSPECT.INTERFERENCE`。实测装配示例三对（16000 / 1536 / 2560 mm³）。方法字段写的是 `bbox`——包围盒相交是"值得查一下"的怀疑，不是碰撞证明。
+
 ## 三视图、阵列与批量
 
 三件在 GUI 里很啰嗦、在这里一行的事。

@@ -1,0 +1,209 @@
+{
+  "schema": "agentcad/1",
+  "kind": "draft",
+  "name": "framed",
+  "units": "mm",
+  "blocks": {
+    "bolt": [
+      {
+        "id": "b_ring",
+        "type": "circle",
+        "c": [
+          0,
+          0
+        ],
+        "r": 4
+      },
+      {
+        "id": "b_x1",
+        "type": "line",
+        "a": [
+          -6,
+          0
+        ],
+        "b": [
+          6,
+          0
+        ]
+      },
+      {
+        "id": "b_x2",
+        "type": "line",
+        "a": [
+          0,
+          -6
+        ],
+        "b": [
+          0,
+          6
+        ]
+      }
+    ]
+  },
+  "layers": [
+    {
+      "id": "0"
+    },
+    {
+      "id": "frame",
+      "color": "gray"
+    },
+    {
+      "id": "part",
+      "color": "black"
+    },
+    {
+      "id": "hatch",
+      "color": "cyan"
+    },
+    {
+      "id": "curve",
+      "color": "magenta"
+    }
+  ],
+  "objects": [
+    {
+      "id": "F",
+      "type": "frame",
+      "size": "A4",
+      "landscape": true,
+      "origin": [
+        0,
+        0
+      ],
+      "layer": "frame",
+      "fields": {
+        "title": "BRACKET PLATE",
+        "number": "A-102",
+        "material": "6061-T6",
+        "scale": "1:1",
+        "date": "2026-12-24",
+        "author": "SXQ0607"
+      }
+    },
+    {
+      "id": "P",
+      "type": "polyline",
+      "layer": "part",
+      "closed": true,
+      "points": [
+        [
+          40,
+          60
+        ],
+        [
+          160,
+          60
+        ],
+        [
+          160,
+          140
+        ],
+        [
+          40,
+          140
+        ]
+      ]
+    },
+    {
+      "id": "H",
+      "type": "hatch",
+      "layer": "hatch",
+      "spacing": 6,
+      "angle": 45,
+      "boundary": [
+        [
+          45,
+          65
+        ],
+        [
+          155,
+          65
+        ],
+        [
+          155,
+          135
+        ],
+        [
+          45,
+          135
+        ]
+      ]
+    },
+    {
+      "id": "B1",
+      "type": "insert",
+      "block": "bolt",
+      "translate": [
+        60,
+        75
+      ],
+      "layer": "part"
+    },
+    {
+      "id": "B2",
+      "type": "insert",
+      "block": "bolt",
+      "translate": [
+        140,
+        75
+      ],
+      "layer": "part"
+    },
+    {
+      "id": "B3",
+      "type": "insert",
+      "block": "bolt",
+      "translate": [
+        140,
+        125
+      ],
+      "layer": "part"
+    },
+    {
+      "id": "B4",
+      "type": "insert",
+      "block": "bolt",
+      "translate": [
+        60,
+        125
+      ],
+      "layer": "part"
+    },
+    {
+      "id": "S1",
+      "type": "spline",
+      "layer": "curve",
+      "resolution": 10,
+      "points": [
+        [
+          40,
+          160
+        ],
+        [
+          70,
+          185
+        ],
+        [
+          110,
+          150
+        ],
+        [
+          150,
+          180
+        ]
+      ]
+    },
+    {
+      "id": "T1",
+      "type": "text",
+      "layer": "part",
+      "at": [
+        40,
+        45
+      ],
+      "height": 4,
+      "text": "FRAME + BLOCK + HATCH + SPLINE"
+    }
+  ]
+}
