@@ -1,5 +1,20 @@
 # Changelog
 
+## 0.9.1
+
+- diagnostics: the dictionary covered 55 of the 62 emitted codes; the missing
+  seven (ROUND.*, SOLID.BOOLEAN_FAILED, SOLID.GEOMETRY_FAILED,
+  SOLID.PROFILE_DEGENERATE, STEP.*) are now defined, and a test walks the source
+  to keep it that way
+- mcp: tools went from 4 to 8 - @@agentcad_step@@, @@agentcad_import_step@@,
+  @@agentcad_views@@ and @@agentcad_inspect@@ were missing entirely, so an agent
+  connected over MCP could not reach any of the 0.5-0.8 work
+- ci: GitHub Actions on Python 3.9 / 3.11 / 3.13, plus a check that the package
+  imports nothing outside the standard library
+- docs: README explains that the repository name (K1) and the package name
+  (agentcad) differ on purpose
+- tests 83 -> 84
+
 ## 0.9.0
 
 - validation: NaN and infinity are rejected with `OBJ.FIELD_RANGE` (scalars and

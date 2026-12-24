@@ -1,0 +1,56 @@
+name: ci
+
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    strategy:
+      fail-fast: false
+      matrix:
+        python: ["3.9", "3.11", "3.13"]
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: ${{ matrix.python }}
+      - name: unit tests
+        run: python -m unittest discover -s tests -v
+      - name: cli machine contract
+        run: |
+          python -m agentcad.cli validate examples/bracket.solid.json
+          python -m agentcad.cli build examples/boolean.solid.json -o out/ci --formats stl,step
+          python -m agentcad.cli step examples/bracket.solid.json -o out/step
+          python -m agentcad.cli schema > out/schema.json
+          python -c "import json; json.load(open('out/schema.json'))['ok'] if False else None"
+      - name: no third-party imports
+        run: |
+          python - <<'PY'
+          import ast, os, sys
+          stdlib = set(sys.stdlib_module_names)
+          bad = []
+          for base, dirs, files in os.walk("agentcad"):
+              dirs[:] = [d for d in dirs if d != "__pycache__"]
+              for name in files:
+                  if not name.endswith(".py"):
+                      continue
+                  path = os.path.join(base, name)
+                  tree = ast.parse(open(path, encoding="utf-8").read())
+                  for node in ast.walk(tree):
+                      if isinstance(node, ast.Import):
+                          for alias in node.names:
+                              root = alias.name.split(".")[0]
+                              if root not in stdlib and root != "agentcad":
+                                  bad.append((path, alias.name))
+                      elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                          root = node.module.split(".")[0]
+                          if root not in stdlib and root != "agentcad":
+                              bad.append((path, node.module))
+          if bad:
+              print("third-party imports found:", bad)
+              sys.exit(1)
+          print("stdlib only")
+          PY

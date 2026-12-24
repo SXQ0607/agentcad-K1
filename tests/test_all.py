@@ -223,7 +223,9 @@ class TestMcp(unittest.TestCase):
         listed = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [t["name"] for t in listed["result"]["tools"]]
         self.assertEqual(sorted(names), ["agentcad_build", "agentcad_describe",
-                                         "agentcad_info", "agentcad_validate"])
+                                         "agentcad_import_step", "agentcad_info",
+                                         "agentcad_inspect", "agentcad_step",
+                                         "agentcad_validate", "agentcad_views"])
 
     def test_notification_returns_nothing(self):
         self.assertIsNone(handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))

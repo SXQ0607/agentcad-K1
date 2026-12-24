@@ -88,6 +88,10 @@ Every command prints one JSON object and exits 0 (ok), 1 (errors) or 2 (bad usag
 
 ## Install and run it yourself
 
+> **Repository name.** The repository is `SXQ0607/K1` for historical
+> reasons; the package it ships is `agentcad`. The clone command above uses the
+> repository name, the import name is the package name.
+
 > **Distribution name.** The PyPI name `agentcad` belongs to another project.
 > This one is packaged as `agentcad-ai` and is not published yet; install it
 > from a clone (`pip install -e .`). The command is still `agentcad`.
