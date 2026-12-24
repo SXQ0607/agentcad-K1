@@ -39,6 +39,10 @@ def _num(report, obj, key, oid, required=True, positive=False, minimum=None):
                      obj=oid, field=key)
         return None
     val = float(val)
+    if val != val or val in (float("inf"), float("-inf")):
+        report.error("OBJ.FIELD_RANGE", "%s.%s must be a finite number" % (oid, key),
+                     obj=oid, field=key, data={"value": str(val)})
+        return None
     if positive and val <= 0:
         report.error("OBJ.FIELD_RANGE", "%s.%s must be greater than 0" % (oid, key),
                      obj=oid, field=key, data={"value": val})
@@ -71,7 +75,12 @@ def _vec(report, obj, key, oid, count=None, positive=False):
             report.error("OBJ.FIELD_TYPE", "%s.%s must contain only numbers" % (oid, key),
                          obj=oid, field=key)
             return None
-        out.append(float(item))
+        value = float(item)
+        if value != value or value in (float("inf"), float("-inf")):
+            report.error("OBJ.FIELD_RANGE", "%s.%s must contain finite numbers" % (oid, key),
+                         obj=oid, field=key)
+            return None
+        out.append(value)
     if positive and any(v <= 0 for v in out):
         report.error("OBJ.FIELD_RANGE", "%s.%s must contain positive numbers" % (oid, key),
                      obj=oid, field=key)
@@ -280,8 +289,14 @@ def mesh_of(doc, oid, cache=None, stack=None):
                          obj=oid)
         elif t == "revolve":
             prof = [[float(p[0]) * s, float(p[1]) * s] for p in (obj.get("profile") or [])]
-            mesh = geom.revolve(prof, int(obj.get("segments", 64)),
-                                bool(obj.get("cap", True)))
+            try:
+                mesh = geom.revolve(prof, int(obj.get("segments", 64)),
+                                    bool(obj.get("cap", True)))
+            except (ValueError, ZeroDivisionError, IndexError) as exc:
+                rep.error("SOLID.GEOMETRY_FAILED",
+                          "%s: revolve failed (%s)" % (oid, exc), obj=oid,
+                          hint="profile needs two or more points, radii >= 0, and a sweep")
+                return None
         elif t == "transform":
             base = mesh_of(doc, obj.get("target"), cache, stack)
             if base is None:

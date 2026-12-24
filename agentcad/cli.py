@@ -48,6 +48,46 @@ def cmd_describe(args):
     return EXIT_OK
 
 
+def cmd_schema(args):
+    from .model import KINDS, SCHEMA, SPECS
+    defs = {}
+    for kind, types in SPECS.items():
+        variants = []
+        for name, spec in types.items():
+            properties = {"id": {"type": "string"}, "type": {"const": name}}
+            for key in spec.get("required") or []:
+                properties[key] = {}
+            for key, note in (spec.get("optional") or {}).items():
+                properties[key] = {"description": note}
+            variants.append({"type": "object",
+                             "required": ["id", "type"] + list(spec.get("required") or []),
+                             "properties": properties,
+                             "additionalProperties": True})
+        defs[kind] = {"oneOf": variants}
+    payload = {
+        "schema": SCHEMA,
+        "json_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "agentcad document",
+            "type": "object",
+            "required": ["schema", "kind", "objects"],
+            "properties": {
+                "schema": {"const": SCHEMA},
+                "kind": {"enum": list(KINDS)},
+                "name": {"type": "string"},
+                "units": {"enum": ["mm", "cm", "m", "in"]},
+                "objects": {
+                    "type": "array",
+                    "items": {"oneOf": [{"$ref": "#/$defs/" + k for k in KINDS}]},
+                },
+            },
+            "$defs": defs,
+        },
+    }
+    _emit(payload)
+    return EXIT_OK
+
+
 def cmd_validate(args):
     doc = _load(args.file)
     if doc is None:
@@ -235,6 +275,9 @@ def build_parser():
     p = sub.add_parser("describe", help="print the machine readable capability listing")
     p.set_defaults(func=cmd_describe)
 
+    p = sub.add_parser("schema", help="print one JSON Schema covering the document format")
+    p.set_defaults(func=cmd_schema)
+
     p = sub.add_parser("validate", help="validate a document and print diagnostics as JSON")
     p.add_argument("file")
     p.set_defaults(func=cmd_validate)
@@ -302,7 +345,18 @@ def main(argv=None):
     if not getattr(args, "command", None):
         parser.print_help()
         return EXIT_USAGE
-    return args.func(args)
+    try:
+        return args.func(args)
+    except SystemExit:
+        raise
+    except Exception as error:  # the CLI promises JSON, always
+        _emit({
+            "ok": False,
+            "kind": "error",
+            "error": {"code": "CLI.INTERNAL",
+                      "message": "%s: %s" % (type(error).__name__, error)},
+        })
+        return EXIT_FAIL
 
 
 if __name__ == "__main__":

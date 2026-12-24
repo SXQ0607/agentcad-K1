@@ -3,8 +3,8 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentcad"
-version = "0.8.0"
+name = "agentcad-ai"
+version = "0.9.0"
 description = "AI-native engineering toolkit: declarative 3D modelling, electrical schematics and 2D drafting, exposed over MCP and a non-interactive CLI."
 readme = "README.md"
 requires-python = ">=3.9"

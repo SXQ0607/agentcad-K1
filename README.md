@@ -88,6 +88,11 @@ Every command prints one JSON object and exits 0 (ok), 1 (errors) or 2 (bad usag
 
 ## Install and run it yourself
 
+> **Distribution name.** The PyPI name `agentcad` belongs to another project.
+> This one is packaged as `agentcad-ai` and is not published yet; install it
+> from a clone (`pip install -e .`). The command is still `agentcad`.
+
+
 Zero dependencies, Python 3.9 or newer, nothing to compile. Pick one of four
 ways in.
 
@@ -466,11 +471,27 @@ agentcad/
 
 Honest limits, so nobody is surprised:
 
-- **No B-rep kernel.** `union` merges triangle meshes; it is not a boolean operation. Overlapping parts stay overlapping shells. For manufacturing-grade solids you still need OpenCascade, and that is a deliberate trade for a 300 KB install.
-- **STL/OBJ only for 3D.** No STEP export. STEP needs an exact geometry kernel.
-- **No G-code, no FEM, no drawing of curved splines.** Arcs and circles exist in 2D; 3D is faceted.
+- **Two geometry paths.** A cylinder or cone primitive goes out as an exact
+  surface (CYLINDRICAL_SURFACE / CONICAL_SURFACE). Booleans, extrusions and
+  everything else are planar facets: a 48-segment bore stays 48 faces. Read
+  `parts[i].surface` before telling anyone the file has a round hole.
+- **`boolean` cuts; `union` only merges.** `boolean` (union / subtract /
+  intersect) removes material. `union` fuses triangle meshes and keeps the
+  shared volume, so two overlapping parts stay two overlapping shells.
+- **STEP out; STEP in only for this project's own subset.** No IGES, no
+  Parasolid, no NURBS surfaces.
+- **DXF dimensions are lines and text, not native DIMENSION entities.** They
+  measure correctly on paper; they are not re-editable parametric dimensions.
+- **No G-code, no FEM, no hidden-line removal.** Arcs and circles exist in 2D;
+  3D is faceted.
 - **Draft is 2D drafting, not a BIM model.**
 - **Units are converted, not tracked.** Every length is millimetres internally.
+- **Not validated in a commercial kernel.** No OCC/OCP/FreeCAD is installed on
+  the build machine, so a STEP file passes a structural self-check, not
+  SolidWorks.
+- **A green `ok` means the file was written, not that the design is right.**
+  Read the warnings: a misspelt field is flagged now, but a wrong number that is
+  still a valid number cannot be caught for you.
 
 ## Roadmap: closing the gap
 

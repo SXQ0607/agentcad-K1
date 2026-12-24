@@ -83,6 +83,10 @@ agentcad mcp                      # 启动 stdio MCP server
 
 ## 下载与调用
 
+> **发行名**：PyPI 上的 `agentcad` 属于另一个项目。本项目发行名是 `agentcad-ai`，
+> 尚未发布；目前请克隆后 `pip install -e .`。命令仍是 `agentcad`。
+
+
 零第三方依赖，Python 3.9 或更新，不用编译。四种用法，按需要挑一种。
 
 **1. 克隆后直接跑**，不安装：

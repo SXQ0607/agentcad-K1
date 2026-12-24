@@ -17,6 +17,7 @@ list without silently rewriting geometry it did not touch.
 
 from __future__ import annotations
 
+import difflib
 import json
 
 from .diagnostics import Report
@@ -103,7 +104,8 @@ SPECS = {
         "device": {
             "desc": "A schematic device with pins. place is the top-left corner in mm.",
             "required": ["part", "pins"],
-            "optional": {"label": "string", "place": "[x,y]", "size": "[w,h]"},
+            "optional": {"label": "string", "place": "[x,y]", "size": "[w,h]",
+                         "sheet": "sheet number, used for cross-page marks"},
         },
         "wire": {
             "desc": "Connect two pins. Endpoints are deviceId.pinId.",
@@ -113,7 +115,8 @@ SPECS = {
         "terminal": {
             "desc": "Terminal block: same shape as a device, usually two pins.",
             "required": ["part", "pins"],
-            "optional": {"label": "string", "place": "[x,y]", "size": "[w,h]"},
+            "optional": {"label": "string (auto X1..Xn when absent)", "place": "[x,y]",
+                         "size": "[w,h]", "sheet": "sheet number"},
         },
         "note": {
             "desc": "Free text on the sheet.",
@@ -148,9 +151,14 @@ SPECS = {
             "optional": {"height": "number", "rotation": "degrees", "layer": "layer id"},
         },
         "dim": {
-            "desc": "Linear dimension between a and b, offset perpendicular.",
-            "required": ["a", "b"],
-            "optional": {"offset": "number", "text": "string override", "layer": "layer id"},
+            "desc": "Dimension. linear/aligned use a and b; diameter/radius use target; angular uses center.",
+            "required": [],
+            "optional": {"kind": "linear | aligned | diameter | radius | angular (default linear)",
+                         "a": "[x,y] (linear, aligned)", "b": "[x,y] (linear, aligned)",
+                         "target": "circle or arc id (diameter, radius)",
+                         "center": "[x,y] (angular)",
+                         "offset": "number", "text": "string override",
+                         "tol": "string or [upper, lower]", "layer": "layer id"},
         },
         "spline": {
             "desc": "Catmull-Rom spline through points, emitted as a polyline.",
@@ -209,6 +217,7 @@ class Document:
         self._by_id = {}
         self._validate_header()
         self._index()
+        self.check_unknown_fields(SPECS.get(self.kind or "", {}))
 
     # -- public ------------------------------------------------------------
     @property
@@ -308,6 +317,34 @@ class Document:
                 continue
             self._by_id[oid] = obj
             self.objects.append(obj)
+
+    def check_unknown_fields(self, specs):
+        """Flag fields that look like a typo of a documented one.
+
+        A misspelt optional field is the quiet failure mode: it is ignored, the
+        default applies, and a truncated cone silently becomes a sharp one. A
+        warning that names the intended field turns that into a fixable message.
+        """
+        found = 0
+        for obj in self.objects:
+            spec = specs.get(obj.get("type"))
+            if not spec:
+                continue
+            known = set(spec.get("required") or []) | set(spec.get("optional") or {})
+            known |= {"id", "type"}
+            for key in obj.keys():
+                if key in known:
+                    continue
+                close = difflib.get_close_matches(key, sorted(known), n=1, cutoff=0.75)
+                if not close:
+                    continue
+                self.report.warn(
+                    "OBJ.FIELD_UNKNOWN",
+                    "%s.%s is not a documented field; did you mean %s?"
+                    % (obj.get("id"), key, close[0]),
+                    obj=obj.get("id"), field=key, data={"known": close[0]})
+                found += 1
+        return found
 
     # -- references --------------------------------------------------------
     def refs_of(self, obj):

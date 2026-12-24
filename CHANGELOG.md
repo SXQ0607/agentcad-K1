@@ -1,5 +1,26 @@
 # Changelog
 
+## 0.9.0
+
+- validation: NaN and infinity are rejected with `OBJ.FIELD_RANGE` (scalars and
+  vectors alike); previously a NaN size passed with `ok: true`
+- validation: a misspelt field is reported as `OBJ.FIELD_UNKNOWN` with the
+  intended name ("raduis_top ... did you mean radius_top?"), instead of silently
+  falling back to a default
+- solid: a revolve that cannot be built becomes `SOLID.GEOMETRY_FAILED` /
+  `SOLID.EMPTY_MESH` instead of a Python traceback
+- cli: `schema` subcommand now exists as documented, emitting one JSON Schema
+  built from the same SPECS the validator uses
+- cli: a last-resort handler turns any escaped exception into
+  `{"ok": false, "error": {"code": "CLI.INTERNAL"}}` - the JSON promise holds
+- describe: `sheet` on device and terminal, full `dim` fields
+  (kind / a / b / target / center / offset / text / tol / layer)
+- packaging: distribution name is `agentcad-ai`; the PyPI name `agentcad`
+  belongs to another project, and `pip install agentcad` would fetch that one
+- docs: Boundaries rewritten to match 0.8 reality (STEP exists, boolean exists,
+  DXF dimensions are not native DIMENSION entities), no more self-contradiction
+- tests 76 -> 83, new `tests/test_contract.py` for the promises above
+
 ## 0.8.0
 
 - step: `step_mesh` triangulates a b-rep - ear clipping for planes with holes,

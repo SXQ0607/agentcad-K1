@@ -28,6 +28,7 @@ CODES = {
     "OBJ.FIELD_MISSING": "a required field is absent",
     "OBJ.FIELD_TYPE": "a field has the wrong JSON type",
     "OBJ.FIELD_RANGE": "a numeric field is out of range",
+    "OBJ.FIELD_UNKNOWN": "a field is not documented; it may be a typo",
     "OBJ.REF_UNKNOWN": "reference points at a missing id",
     "OBJ.REF_KIND": "reference points at the wrong object type",
     "OBJ.CYCLE": "references form a cycle",
