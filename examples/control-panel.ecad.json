@@ -1,0 +1,209 @@
+{
+  "schema": "agentcad/1",
+  "kind": "ecad",
+  "name": "control-panel",
+  "units": "mm",
+  "meta": {
+    "description": "24 V control circuit: breaker, start button, relay, contactor"
+  },
+  "objects": [
+    {
+      "id": "PS1",
+      "type": "device",
+      "part": "DR-120-24",
+      "label": "PSU 24V",
+      "place": [
+        20,
+        90
+      ],
+      "size": [
+        34,
+        34
+      ],
+      "pins": [
+        {
+          "id": "V+",
+          "name": "+24V",
+          "side": "right"
+        },
+        {
+          "id": "V-",
+          "name": "0V",
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "id": "QF1",
+      "type": "device",
+      "part": "NXB-63 C6",
+      "label": "QF1",
+      "place": [
+        90,
+        92
+      ],
+      "size": [
+        30,
+        36
+      ],
+      "pins": [
+        {
+          "id": "1",
+          "name": "1",
+          "side": "left"
+        },
+        {
+          "id": "2",
+          "name": "2",
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "id": "SB1",
+      "type": "device",
+      "part": "XB2-BA31",
+      "label": "SB1 START",
+      "place": [
+        150,
+        92
+      ],
+      "size": [
+        30,
+        36
+      ],
+      "pins": [
+        {
+          "id": "13",
+          "name": "13",
+          "side": "left"
+        },
+        {
+          "id": "14",
+          "name": "14",
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "id": "KA1",
+      "type": "device",
+      "part": "MY2N-J",
+      "label": "KA1",
+      "place": [
+        210,
+        88
+      ],
+      "size": [
+        30,
+        36
+      ],
+      "pins": [
+        {
+          "id": "A1",
+          "name": "A1",
+          "side": "left"
+        },
+        {
+          "id": "A2",
+          "name": "A2",
+          "side": "right"
+        },
+        {
+          "id": "13",
+          "name": "13",
+          "side": "left"
+        },
+        {
+          "id": "14",
+          "name": "14",
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "id": "KM1",
+      "type": "device",
+      "part": "LC1D09",
+      "label": "KM1",
+      "place": [
+        270,
+        92
+      ],
+      "size": [
+        30,
+        36
+      ],
+      "pins": [
+        {
+          "id": "A1",
+          "name": "A1",
+          "side": "left"
+        },
+        {
+          "id": "A2",
+          "name": "A2",
+          "side": "right"
+        }
+      ]
+    },
+    {
+      "id": "W1",
+      "type": "wire",
+      "from": "PS1.V+",
+      "to": "QF1.1",
+      "net": "+24V"
+    },
+    {
+      "id": "W2",
+      "type": "wire",
+      "from": "QF1.2",
+      "to": "SB1.13",
+      "net": "CTRL"
+    },
+    {
+      "id": "W3",
+      "type": "wire",
+      "from": "SB1.14",
+      "to": "KA1.A1",
+      "net": "START"
+    },
+    {
+      "id": "W4",
+      "type": "wire",
+      "from": "KA1.A2",
+      "to": "PS1.V-",
+      "net": "0V"
+    },
+    {
+      "id": "W5",
+      "type": "wire",
+      "from": "PS1.V+",
+      "to": "KA1.14",
+      "net": "+24V"
+    },
+    {
+      "id": "W6",
+      "type": "wire",
+      "from": "KA1.13",
+      "to": "KM1.A1",
+      "net": "KM_COIL"
+    },
+    {
+      "id": "W7",
+      "type": "wire",
+      "from": "KM1.A2",
+      "to": "PS1.V-",
+      "net": "0V"
+    },
+    {
+      "id": "N1",
+      "type": "note",
+      "text": "24 VDC control circuit",
+      "place": [
+        20,
+        140
+      ]
+    }
+  ]
+}

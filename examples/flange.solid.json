@@ -1,0 +1,42 @@
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "flange",
+  "units": "mm",
+  "meta": {
+    "description": "Turned flange: 120 mm disc, 12 mm thick, with a 40 mm hub"
+  },
+  "objects": [
+    {
+      "id": "flange",
+      "type": "revolve",
+      "segments": 96,
+      "profile": [
+        [
+          0,
+          0
+        ],
+        [
+          60,
+          0
+        ],
+        [
+          60,
+          12
+        ],
+        [
+          22,
+          12
+        ],
+        [
+          22,
+          40
+        ],
+        [
+          0,
+          40
+        ]
+      ]
+    }
+  ]
+}

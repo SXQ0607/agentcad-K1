@@ -1,0 +1,145 @@
+"""Command line entry point.
+
+Every subcommand prints one JSON object to stdout and uses exit codes an agent
+can branch on: 0 ok, 1 diagnostics with errors, 2 bad usage. No prompts, no
+colour, no spinners - anything interactive is a bug here.
+"""
+
+from __future__ import annotations
+
+import argparse
+import json
+import sys
+
+from . import __version__
+from .build import build as build_document, validate as validate_document
+from .model import Document, load, describe as describe_api
+
+EXIT_OK = 0
+EXIT_FAIL = 1
+EXIT_USAGE = 2
+
+
+def _emit(payload):
+    json.dump(payload, sys.stdout, indent=2, ensure_ascii=False)
+    sys.stdout.write("\n")
+    sys.stdout.flush()
+
+
+def _load(path):
+    try:
+        return load(path)
+    except FileNotFoundError:
+        _emit({"ok": False, "errors": [{"code": "IO.NOT_FOUND",
+                                        "message": "file not found: %s" % path}],
+               "warnings": [], "stats": {}, "files": []})
+        return None
+    except json.JSONDecodeError as exc:
+        _emit({"ok": False, "errors": [{"code": "IO.BAD_JSON",
+                                        "message": str(exc),
+                                        "hint": "the file must contain one JSON object"}],
+               "warnings": [], "stats": {}, "files": []})
+        return None
+
+
+def cmd_describe(args):
+    _emit(describe_api())
+    return EXIT_OK
+
+
+def cmd_validate(args):
+    doc = _load(args.file)
+    if doc is None:
+        return EXIT_FAIL
+    report = validate_document(doc)
+    payload = report.to_dict(include_files=False)
+    payload["kind"] = doc.kind
+    payload["name"] = doc.name
+    payload["units"] = doc.units
+    payload["objects"] = len(doc.objects)
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
+def cmd_build(args):
+    doc = _load(args.file)
+    if doc is None:
+        return EXIT_FAIL
+    formats = tuple(f.strip() for f in args.formats.split(",") if f.strip()) if args.formats else None
+    report = build_document(doc, out_dir=args.out, formats=formats)
+    payload = report.to_dict()
+    payload["kind"] = doc.kind
+    payload["name"] = doc.name
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
+def cmd_info(args):
+    doc = _load(args.file)
+    if doc is None:
+        return EXIT_FAIL
+    report = validate_document(doc)
+    payload = {
+        "ok": report.ok,
+        "name": doc.name,
+        "kind": doc.kind,
+        "units": doc.units,
+        "schema": doc.raw.get("schema"),
+        "objects": [{"id": o.get("id"), "type": o.get("type")} for o in doc.objects],
+        "types": sorted({o.get("type") for o in doc.objects}),
+        "layers": [l.get("id") for l in doc.layers],
+        "errors": report.errors,
+        "warnings": report.warnings,
+    }
+    _emit(payload)
+    return EXIT_OK if report.ok else EXIT_FAIL
+
+
+def cmd_mcp(args):
+    from .mcp_server import serve
+    serve()
+    return EXIT_OK
+
+
+def build_parser():
+    parser = argparse.ArgumentParser(
+        prog="agentcad",
+        description="AI-native engineering toolkit: declarative 3D / electrical / 2D CAD "
+                    "with structured diagnostics and an MCP interface.")
+    parser.add_argument("--version", action="version", version="agentcad %s" % __version__)
+    sub = parser.add_subparsers(dest="command")
+
+    p = sub.add_parser("describe", help="print the machine readable capability listing")
+    p.set_defaults(func=cmd_describe)
+
+    p = sub.add_parser("validate", help="validate a document and print diagnostics as JSON")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_validate)
+
+    p = sub.add_parser("build", help="validate and export files")
+    p.add_argument("file")
+    p.add_argument("-o", "--out", default=None, help="output directory (default out/<name>)")
+    p.add_argument("--formats", default=None, help="comma separated, e.g. stl,obj")
+    p.set_defaults(func=cmd_build)
+
+    p = sub.add_parser("info", help="summarise a document")
+    p.add_argument("file")
+    p.set_defaults(func=cmd_info)
+
+    p = sub.add_parser("mcp", help="run the MCP server on stdio")
+    p.set_defaults(func=cmd_mcp)
+
+    return parser
+
+
+def main(argv=None):
+    parser = build_parser()
+    args = parser.parse_args(argv)
+    if not getattr(args, "command", None):
+        parser.print_help()
+        return EXIT_USAGE
+    return args.func(args)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -1,0 +1,327 @@
+"""The document model: one JSON shape, three domains.
+
+A document is deliberately flat and declarative:
+
+    {
+      "schema": "agentcad/1",
+      "kind": "solid | ecad | draft",
+      "name": "bracket",
+      "units": "mm",
+      "objects": [ { "id": "plate", "type": "extrude", ... } ]
+    }
+
+Objects reference each other by id, never by index or tree position. That is
+the whole trick: an agent can append one object, rename one id, or reorder the
+list without silently rewriting geometry it did not touch.
+"""
+
+from __future__ import annotations
+
+import json
+
+from .diagnostics import Report
+from .units import FACTORS
+
+SCHEMA = "agentcad/1"
+KINDS = ("solid", "ecad", "draft")
+
+ID_CHARS = set("abcdefghijklmnopqrstuvwxyzABCDEFGHIJKLMNOPQRSTUVWXYZ0123456789_.-")
+
+
+SPECS = {
+    "solid": {
+        "box": {
+            "desc": "Axis-aligned box. size is [x, y, z].",
+            "required": ["size"],
+            "optional": {"center": "bool (default true)"},
+        },
+        "cylinder": {
+            "desc": "Cylinder or tube along +Z from z0.",
+            "required": ["radius", "height"],
+            "optional": {"segments": "int (default 64)", "inner_radius": "number (tube)", "z0": "number"},
+        },
+        "extrude": {
+            "desc": "Extrude a closed 2D profile along +Z. profile = {outer: [[x,y]...], holes: [[[x,y]...]...]}.",
+            "required": ["profile", "height"],
+            "optional": {"z0": "number"},
+        },
+        "revolve": {
+            "desc": "Revolve an (r, z) polyline around Z. Use r=0 to close on the axis.",
+            "required": ["profile"],
+            "optional": {"segments": "int (default 64)", "cap": "bool (default true)"},
+        },
+        "transform": {
+            "desc": "Place a referenced object with translate/rotate/scale/mirror.",
+            "required": ["target"],
+            "optional": {"translate": "[x,y,z]", "rotate": "[rx,ry,rz] degrees",
+                         "scale": "[x,y,z]", "mirror": "x|y|z"},
+        },
+        "union": {
+            "desc": "Fuse several referenced objects into one part.",
+            "required": ["parts"],
+            "optional": {},
+        },
+    },
+    "ecad": {
+        "device": {
+            "desc": "A schematic device with pins. place is the top-left corner in mm.",
+            "required": ["part", "pins"],
+            "optional": {"label": "string", "place": "[x,y]", "size": "[w,h]"},
+        },
+        "wire": {
+            "desc": "Connect two pins. Endpoints are deviceId.pinId.",
+            "required": ["from", "to"],
+            "optional": {"net": "string"},
+        },
+        "note": {
+            "desc": "Free text on the sheet.",
+            "required": ["text"],
+            "optional": {"place": "[x,y]"},
+        },
+    },
+    "draft": {
+        "line": {
+            "desc": "Straight segment from a to b.",
+            "required": ["a", "b"],
+            "optional": {"layer": "layer id"},
+        },
+        "polyline": {
+            "desc": "Connected segments; set closed=true to close the loop.",
+            "required": ["points"],
+            "optional": {"layer": "layer id", "closed": "bool"},
+        },
+        "circle": {
+            "desc": "Circle at centre c with radius r.",
+            "required": ["c", "r"],
+            "optional": {"layer": "layer id"},
+        },
+        "arc": {
+            "desc": "Counter-clockwise arc, angles in degrees.",
+            "required": ["c", "r", "start", "end"],
+            "optional": {"layer": "layer id"},
+        },
+        "text": {
+            "desc": "Single line text at point at.",
+            "required": ["at", "text"],
+            "optional": {"height": "number", "rotation": "degrees", "layer": "layer id"},
+        },
+        "dim": {
+            "desc": "Linear dimension between a and b, offset perpendicular.",
+            "required": ["a", "b"],
+            "optional": {"offset": "number", "text": "string override", "layer": "layer id"},
+        },
+    },
+}
+
+
+class Document:
+    """Validated wrapper around the raw JSON dictionary."""
+
+    def __init__(self, raw):
+        self.raw = raw if isinstance(raw, dict) else {}
+        self.report = Report()
+        self.kind = None
+        self.units = "mm"
+        self.name = ""
+        self.meta = {}
+        self.objects = []
+        self.layers = []
+        self._by_id = {}
+        self._validate_header()
+        self._index()
+
+    # -- public ------------------------------------------------------------
+    @property
+    def ok(self):
+        return self.report.ok
+
+    def get(self, oid):
+        return self._by_id.get(oid)
+
+    def of_type(self, type_name):
+        return [o for o in self.objects if o.get("type") == type_name]
+
+    def ids(self):
+        return [o.get("id") for o in self.objects]
+
+    def scale(self):
+        return FACTORS[self.units]
+
+    # -- header ------------------------------------------------------------
+    def _validate_header(self):
+        raw = self.raw
+        if not isinstance(raw, dict) or not raw:
+            self.report.error("DOC.NOT_OBJECT", "document must be a non-empty JSON object")
+            return
+        schema = raw.get("schema")
+        if not schema:
+            self.report.error("DOC.SCHEMA_MISSING", "missing schema field",
+                              hint='set "schema": "agentcad/1"')
+        elif schema != SCHEMA:
+            self.report.error("DOC.SCHEMA_UNSUPPORTED", "unsupported schema: %r" % (schema,),
+                              hint="this build supports %s" % SCHEMA)
+        kind = raw.get("kind")
+        if not kind:
+            self.report.error("DOC.KIND_MISSING", "missing kind field",
+                              hint="kind must be one of: %s" % ", ".join(KINDS))
+        elif kind not in KINDS:
+            self.report.error("DOC.KIND_UNKNOWN", "unknown kind: %r" % (kind,),
+                              hint="kind must be one of: %s" % ", ".join(KINDS))
+        else:
+            self.kind = kind
+        units = raw.get("units", "mm")
+        if units not in FACTORS:
+            self.report.error("DOC.UNITS_UNKNOWN", "unknown unit: %r" % (units,),
+                              hint="supported: %s" % ", ".join(sorted(FACTORS)))
+        else:
+            self.units = units
+        self.name = str(raw.get("name", "")) or "untitled"
+        self.meta = raw.get("meta", {}) if isinstance(raw.get("meta"), dict) else {}
+        layers = raw.get("layers", [])
+        if isinstance(layers, list):
+            for layer in layers:
+                if isinstance(layer, dict) and layer.get("id"):
+                    self.layers.append(layer)
+        objects = raw.get("objects")
+        if not isinstance(objects, list):
+            self.report.error("DOC.OBJECTS_MISSING", "objects must be a list",
+                              hint='[{"id": "plate", "type": "extrude", ...}]')
+            self.objects = []
+
+    # -- objects -----------------------------------------------------------
+    def _index(self):
+        for i, obj in enumerate(self.raw.get("objects") or []):
+            if not isinstance(obj, dict):
+                self.report.error("OBJ.NOT_OBJECT", "objects[%i] is not an object" % i)
+                continue
+            oid = obj.get("id")
+            if not oid:
+                self.report.error("OBJ.ID_MISSING", "objects[%i] has no id" % i,
+                                  hint="give every object a stable id")
+                continue
+            if not isinstance(oid, str) or not set(oid) <= ID_CHARS:
+                self.report.error("OBJ.ID_INVALID",
+                                  "invalid id %r" % (oid,),
+                                  obj=str(oid),
+                                  hint="allowed characters: letters, digits, underscore, dot, dash")
+                continue
+            if oid in self._by_id:
+                self.report.error("OBJ.ID_DUPLICATE", "duplicate id %r" % (oid,), obj=oid)
+                continue
+            type_name = obj.get("type")
+            if not type_name:
+                self.report.error("OBJ.TYPE_MISSING", "%s has no type" % oid, obj=oid)
+                continue
+            allowed = SPECS.get(self.kind or "", {})
+            if type_name not in allowed:
+                self.report.error(
+                    "OBJ.TYPE_UNKNOWN",
+                    "%s has type %r which is not valid for kind %r" % (oid, type_name, self.kind),
+                    obj=oid,
+                    hint="valid types: %s" % ", ".join(sorted(allowed)) if allowed else "unknown kind",
+                )
+                continue
+            self._by_id[oid] = obj
+            self.objects.append(obj)
+
+    # -- references --------------------------------------------------------
+    def refs_of(self, obj):
+        """Ids this object depends on."""
+        type_name = obj.get("type")
+        out = []
+        if type_name == "transform":
+            if obj.get("target"):
+                out.append(obj["target"])
+        elif type_name == "union":
+            parts = obj.get("parts")
+            if isinstance(parts, list):
+                out.extend(p for p in parts if isinstance(p, str))
+        return out
+
+    def check_refs(self, valid_types):
+        """Verify every reference exists and points at an allowed type."""
+        for obj in self.objects:
+            oid = obj.get("id")
+            for ref in self.refs_of(obj):
+                target = self._by_id.get(ref)
+                if target is None:
+                    self.report.error(
+                        "OBJ.REF_UNKNOWN",
+                        "%s references missing id %r" % (oid, ref),
+                        obj=oid, field="target",
+                        hint="ids currently defined: %s" % ", ".join(sorted(self._by_id))[:400],
+                    )
+                    continue
+                types = valid_types.get(obj.get("type"), ())
+                if types and target.get("type") not in types:
+                    self.report.error(
+                        "OBJ.REF_KIND",
+                        "%s cannot reference a %s object" % (oid, target.get("type")),
+                        obj=oid, field="target",
+                        hint="allowed target types: %s" % ", ".join(sorted(types)),
+                    )
+
+    def topo_order(self):
+        """Object ids with dependencies first. Raises ValueError on cycles."""
+        order = []
+        state = {}
+
+        def visit(oid, trail):
+            if state.get(oid) == 2:
+                return
+            if state.get(oid) == 1:
+                raise ValueError("reference cycle: " + " -> ".join(trail + [oid]))
+            state[oid] = 1
+            obj = self._by_id.get(oid)
+            if obj is not None:
+                for ref in self.refs_of(obj):
+                    if ref in self._by_id:
+                        visit(ref, trail + [oid])
+            state[oid] = 2
+            order.append(oid)
+
+        for obj in self.objects:
+            visit(obj.get("id"), [])
+        return order
+
+    def roots(self):
+        """Objects that no other object references."""
+        used = set()
+        for obj in self.objects:
+            used.update(self.refs_of(obj))
+        return [o for o in self.objects if o.get("id") not in used]
+
+
+def loads(text):
+    return Document(json.loads(text))
+
+
+def load(path):
+    with open(path, "r", encoding="utf-8") as fh:
+        return Document(json.load(fh))
+
+
+def describe():
+    """Machine-readable capability listing: kinds, types, fields, codes."""
+    from .diagnostics import CODES
+    return {
+        "schema": SCHEMA,
+        "kinds": {k: SPECS[k] for k in KINDS},
+        "reference_rules": {
+            "solid": {
+                "transform.target": "any solid type",
+                "union.parts": "any solid type",
+            },
+            "ecad": {"wire.from/to": "deviceId.pinId"},
+            "draft": {"layer": "id declared in document.layers"},
+        },
+        "units": sorted(FACTORS),
+        "outputs": {
+            "solid": ["stl", "obj", "manifest.json"],
+            "ecad": ["svg", "netlist.json", "bom.csv", "connections.csv"],
+            "draft": ["dxf", "svg", "bounds.json"],
+        },
+        "codes": CODES,
+        "cli": ["agentcad describe", "agentcad validate FILE", "agentcad build FILE -o DIR",
+                "agentcad info FILE", "agentcad mcp"],
+    }

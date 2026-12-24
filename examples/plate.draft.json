@@ -1,0 +1,147 @@
+{
+  "schema": "agentcad/1",
+  "kind": "draft",
+  "name": "plate",
+  "units": "mm",
+  "meta": {
+    "description": "2D shop drawing for the bracket plate"
+  },
+  "layers": [
+    {
+      "id": "0",
+      "name": "0",
+      "color": "white"
+    },
+    {
+      "id": "outline",
+      "name": "OUTLINE",
+      "color": "black"
+    },
+    {
+      "id": "holes",
+      "name": "HOLES",
+      "color": "red"
+    },
+    {
+      "id": "dims",
+      "name": "DIMS",
+      "color": "blue"
+    }
+  ],
+  "objects": [
+    {
+      "id": "L1",
+      "type": "polyline",
+      "layer": "outline",
+      "closed": true,
+      "points": [
+        [
+          0,
+          0
+        ],
+        [
+          120,
+          0
+        ],
+        [
+          120,
+          60
+        ],
+        [
+          0,
+          60
+        ]
+      ]
+    },
+    {
+      "id": "C1",
+      "type": "circle",
+      "layer": "holes",
+      "c": [
+        15,
+        15
+      ],
+      "r": 3.2
+    },
+    {
+      "id": "C2",
+      "type": "circle",
+      "layer": "holes",
+      "c": [
+        105,
+        15
+      ],
+      "r": 3.2
+    },
+    {
+      "id": "C3",
+      "type": "circle",
+      "layer": "holes",
+      "c": [
+        105,
+        45
+      ],
+      "r": 3.2
+    },
+    {
+      "id": "C4",
+      "type": "circle",
+      "layer": "holes",
+      "c": [
+        15,
+        45
+      ],
+      "r": 3.2
+    },
+    {
+      "id": "D1",
+      "type": "dim",
+      "layer": "dims",
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        120,
+        0
+      ],
+      "offset": -14
+    },
+    {
+      "id": "D2",
+      "type": "dim",
+      "layer": "dims",
+      "a": [
+        0,
+        0
+      ],
+      "b": [
+        0,
+        60
+      ],
+      "offset": -14
+    },
+    {
+      "id": "T1",
+      "type": "text",
+      "layer": "outline",
+      "at": [
+        0,
+        70
+      ],
+      "text": "PLATE 120x60x6 - 4x M6",
+      "height": 5
+    },
+    {
+      "id": "T2",
+      "type": "text",
+      "layer": "dims",
+      "at": [
+        15,
+        -22
+      ],
+      "text": "4x D6.4 THRU",
+      "height": 3.2
+    }
+  ]
+}

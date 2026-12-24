@@ -1,0 +1,204 @@
+# agentcad
+
+**AI-native engineering toolkit.** Three GUI-first disciplines - parametric 3D modelling, electrical schematics, 2D drafting - rebuilt so an agent can drive them without a screen: declarative JSON in, real files out, structured diagnostics all the way.
+
+Pure Python standard library. No 950 MB application install, no GUI automation, no screenshot loop, no brittle vertex indices.
+
+```
+pip install -e .
+agentcad build examples/bracket.solid.json -o out/bracket
+```
+
+---
+
+## Why this exists
+
+Blender, Eplan and AutoCAD are magnificent tools built for a person with a mouse. An agent driving them is doing something they were never designed for:
+
+| What the GUI assumes | What happens to an agent |
+|---|---|
+| The document lives in a running session | State is invisible; every step needs a screenshot |
+| Operations are positional ("select vertex 412") | Generated scripts reference indices that drift and crash |
+| Errors arrive as dialogs and tracebacks | Nothing machine-readable to branch on |
+| Files are binary blobs | No diff, no review, no merge |
+| A human supplies intent continuously | Long tasks lose the constraint set at step 40 |
+
+The headless-Blender route is the usual answer, and it hurts: about 953 MB of install, a `bpy` script API that indexes vertices by integer, and roughly 1.3 s of cold start per invocation while the model retries.
+
+agentcad takes the opposite direction. Instead of automating a GUI, it removes the GUI from the contract:
+
+1. **Declarative** - geometry is parameters and ids, never index positions.
+2. **Diagnosable** - every failure is a stable code plus a hint, in JSON.
+3. **Protocol-first** - the same surface is a CLI, a Python API, and an MCP server.
+4. **Boring formats out** - STL, OBJ, DXF R12, SVG, CSV. Anything can open them.
+
+## What you get
+
+| Domain | Replaces | Object types | Outputs |
+|---|---|---|---|
+| `solid` | Blender / SolidWorks modelling | box, cylinder, extrude (with holes), revolve, transform, union | STL (binary), OBJ, manifest |
+| `ecad` | Eplan / EPLAN Electric P8 | device, wire, note | SVG schematic, netlist.json, bom.csv, connections.csv |
+| `draft` | AutoCAD 2D | line, polyline, circle, arc, text, dim + layers | DXF R12, SVG preview, bounds.json |
+
+Measured on the bundled examples (Windows 11, Python 3.13, no GPU):
+
+- `bracket`: 1052 triangles, 53,103 mm³, watertight, 120 x 60 x 24 mm
+- `flange`: 768 triangles, 178,164 mm³, watertight
+- `control-panel`: 5 devices, 7 wires, 5 derived nets, clean BOM
+- `plate`: 19 DXF entities across 4 layers, 2 dimensions
+
+## Quick start
+
+```bash
+pip install -e .                 # or: python -m agentcad.cli ...
+agentcad describe                # what exists, with fields and error codes
+agentcad validate examples/bracket.solid.json
+agentcad build examples/bracket.solid.json -o out/bracket
+agentcad build examples/control-panel.ecad.json -o out/panel
+agentcad build examples/plate.draft.json -o out/plate
+agentcad mcp                     # stdio MCP server
+```
+
+Every command prints one JSON object and exits 0 (ok), 1 (errors) or 2 (bad usage). Nothing prompts, nothing colours, nothing waits for a keypress.
+
+## The document
+
+```json
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "bracket",
+  "units": "mm",
+  "objects": [
+    { "id": "plate", "type": "extrude", "height": 6,
+      "profile": { "outer": [[0,0],[120,0],[120,60],[0,60]],
+                   "holes": [[[11.8,15],[18.2,15],[18.2,21.2],[11.8,21.2]]] } },
+    { "id": "boss", "type": "cylinder", "radius": 15, "height": 18, "inner_radius": 6 },
+    { "id": "boss_placed", "type": "transform", "target": "boss",
+      "translate": [60, 30, 6] },
+    { "id": "bracket", "type": "union", "parts": ["plate", "boss_placed"] }
+  ]
+}
+```
+
+Objects are a flat list. References are ids, so appending, renaming or reordering one object can never silently rewrite geometry you did not touch. Units are declared once at document level and converted internally to millimetres.
+
+## solid
+
+```bash
+agentcad build examples/flange.solid.json -o out/flange
+```
+
+```json
+{ "id": "flange", "type": "revolve", "segments": 96,
+  "profile": [[0,0],[60,0],[60,12],[22,12],[22,40],[0,40]] }
+```
+
+The kernel is a small polygon triangulator (ear clipping with hole bridging), an extruder and a lathe, all in `agentcad/geom.py`. Orientation is repaired by signed volume, so a reversed profile still produces a solid rather than an inside-out shell. Non-watertight results are reported, not hidden.
+
+## ecad
+
+```json
+{ "id": "QF1", "type": "device", "part": "NXB-63 C6", "label": "QF1",
+  "place": [90, 92],
+  "pins": [{"id":"1","side":"left"}, {"id":"2","side":"right"}] },
+{ "id": "W1", "type": "wire", "from": "PS1.V+", "to": "QF1.1", "net": "+24V" }
+```
+
+Connectivity is derived by union-find, never stored. The netlist, the BOM and the drawing are three views of the same source, so they cannot disagree. Two different explicit net names meeting on one pin is a short circuit and fails validation.
+
+## draft
+
+```json
+{ "schema": "agentcad/1", "kind": "draft", "name": "plate", "units": "mm",
+  "layers": [{"id":"outline","color":"black"}, {"id":"dims","color":"blue"}],
+  "objects": [
+    { "id":"L1", "type":"polyline", "layer":"outline", "closed":true,
+      "points":[[0,0],[120,0],[120,60],[0,60]] },
+    { "id":"D1", "type":"dim", "layer":"dims", "a":[0,0], "b":[120,0], "offset":-14 }
+  ] }
+```
+
+Extents are computed from geometry, so nothing falls outside the frame. DXF is written as AC1009 (R12), the dialect every CAD package still opens.
+
+## MCP
+
+```json
+{
+  "mcpServers": {
+    "agentcad": { "command": "agentcad", "args": ["mcp"] }
+  }
+}
+```
+
+| Tool | Purpose |
+|---|---|
+| `agentcad_describe` | kinds, object types, fields, units, output formats, error codes |
+| `agentcad_validate` | structured diagnostics for a document |
+| `agentcad_build` | validate and export, returns files with size and sha256 |
+| `agentcad_info` | object inventory, layers, warnings |
+
+Call `agentcad_describe` first instead of guessing the schema. That is the point of exposing it as a tool.
+
+## Diagnostics
+
+Codes are namespaced by layer, so an agent can branch on the prefix:
+
+| Prefix | Examples |
+|---|---|
+| `DOC.*` | SCHEMA_MISSING, KIND_UNKNOWN, UNITS_UNKNOWN |
+| `OBJ.*` | ID_DUPLICATE, FIELD_RANGE, REF_UNKNOWN, CYCLE |
+| `SOLID.*` | PROFILE_DEGENERATE, TRIANGULATE_FAILED, NOT_WATERTIGHT |
+| `ECAD.*` | PIN_UNKNOWN, PIN_SHORTED, PIN_FLOATING, WIRE_DUPLICATE |
+| `DRAFT.*` | LAYER_UNKNOWN, GEOM_DEGENERATE, TEXT_EMPTY |
+
+Each issue carries `code`, `message`, and where useful `object`, `field`, `hint` and `data`:
+
+```json
+{
+  "code": "ECAD.PIN_UNKNOWN",
+  "message": "w3.to names unknown pin 'A9' on KA1",
+  "object": "w3",
+  "field": "to",
+  "hint": "available pins: 13, 14, A1, A2"
+}
+```
+
+## Architecture
+
+```
+agentcad/
+  model.py          document loading, id validation, reference graph, topo order
+  diagnostics.py    stable codes and the Report collector
+  units.py          unit table, millimetre internals
+  geom.py           vectors, matrices, mesh, triangulation, extrude, revolve
+  domains/solid.py  object graph -> triangle meshes
+  domains/ecad.py   devices/pins/wires -> union-find nets + schematic
+  domains/draft.py  entities -> DXF + SVG
+  exporters/        stl/obj, dxf, svg, csv/json
+  cli.py            describe / validate / build / info / mcp
+  mcp_server.py     stdio JSON-RPC 2.0, four tools
+  build.py          kind -> builder routing
+```
+
+## Boundaries
+
+Honest limits, so nobody is surprised:
+
+- **No B-rep kernel.** `union` merges triangle meshes; it is not a boolean operation. Overlapping parts stay overlapping shells. For manufacturing-grade solids you still need OpenCascade, and that is a deliberate trade for a 300 KB install.
+- **STL/OBJ only for 3D.** No STEP export. STEP needs an exact geometry kernel.
+- **No G-code, no FEM, no drawing of curved splines.** Arcs and circles exist in 2D; 3D is faceted.
+- **Draft is 2D drafting, not a BIM model.**
+- **Units are converted, not tracked.** Every length is millimetres internally.
+
+## Tests
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+23 tests cover triangulation with holes, revolve volume against the analytic cylinder, watertightness, orientation repair, reference cycles, net derivation, short-circuit detection, DXF structure and the MCP protocol. No third-party dependency is needed to run them.
+
+## License
+
+MIT. See [LICENSE](LICENSE).

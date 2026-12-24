@@ -1,0 +1,121 @@
+# agentcad
+
+**AI 原生的工程工具链。** 把三件"必须坐在电脑前、用鼠标点"的事 - 参数化三维建模、电气原理图、二维工程图 - 重做成智能体能直接驱动的形态：声明式 JSON 进去，真实文件出来，全程结构化诊断。
+
+纯 Python 标准库，零第三方依赖。不装 950MB 的大型软件，不做 GUI 自动化，不截图点坐标，不碰容易崩的顶点索引。
+
+```bash
+pip install -e .
+agentcad build examples/bracket.solid.json -o out/bracket
+```
+
+## 为什么做这件事
+
+Blender、Eplan、AutoCAD 是为"一个人拿着鼠标"设计的。让智能体去开这些软件，等于逼它用别人的手：
+
+| GUI 的隐含假设 | 智能体遇到的实际问题 |
+|---|---|
+| 文档活在运行中的会话里 | 状态不可见，每一步都要截屏 |
+| 操作按位置寻址（"选中第 412 号顶点"） | 生成的脚本引用会漂移、会崩 |
+| 报错是弹窗和堆栈 | 没有可分支的机器码 |
+| 文件是二进制块 | 不能 diff、不能评审、不能合并 |
+| 人持续提供意图 | 跑到第 40 步就丢了约束条件 |
+
+业界常见答案是"无头 Blender"，代价很实在：约 953MB 安装量、用整数索引操作顶点的 `bpy` 接口、每次调用约 1.3 秒冷启动，而模型还在反复试错重来。
+
+agentcad 走反方向：不去自动化界面，而是把界面从契约里去掉。
+
+1. **声明式** - 几何是参数和 id，永远不是索引位置。
+2. **可诊断** - 每个失败都是稳定错误码加修复提示，JSON 输出。
+3. **协议优先** - 同一套能力同时是 CLI、Python API 和 MCP server。
+4. **输出老实** - STL、OBJ、DXF R12、SVG、CSV，任何软件都能打开。
+
+## 三个领域
+
+| 领域 | 替代 | 对象类型 | 产物 |
+|---|---|---|---|
+| `solid` | Blender / SolidWorks 建模 | box、cylinder、extrude（带孔）、revolve、transform、union | 二进制 STL、OBJ、manifest |
+| `ecad` | Eplan 电气设计 | device、wire、note | 原理图 SVG、netlist.json、bom.csv、connections.csv |
+| `draft` | AutoCAD 二维制图 | line、polyline、circle、arc、text、dim + 图层 | DXF R12、SVG 预览、bounds.json |
+
+实测数据（Windows 11 / Python 3.13 / 无 GPU）：
+
+- `bracket`：1052 个三角面，体积 53,103 mm³，水密，外形 120 x 60 x 24 mm
+- `flange`：768 个三角面，体积 178,164 mm³，水密
+- `control-panel`：5 个器件、7 根导线、自动推导 5 个网络、BOM 干净
+- `plate`：4 个图层上 19 个 DXF 实体，含 2 个尺寸标注
+
+## 用法
+
+```bash
+agentcad describe                 # 有哪些类型、字段、错误码（先调这个）
+agentcad validate examples/bracket.solid.json
+agentcad build examples/bracket.solid.json -o out/bracket
+agentcad mcp                      # 启动 stdio MCP server
+```
+
+每条命令只打印一个 JSON 对象，退出码 0 成功 / 1 有错误 / 2 用法错误。不弹提示、不上色、不等按键。
+
+## 文档格式
+
+```json
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "bracket",
+  "units": "mm",
+  "objects": [
+    { "id": "plate", "type": "extrude", "height": 6,
+      "profile": { "outer": [[0,0],[120,0],[120,60],[0,60]], "holes": [[]] } },
+    { "id": "boss", "type": "cylinder", "radius": 15, "height": 18, "inner_radius": 6 },
+    { "id": "boss_placed", "type": "transform", "target": "boss", "translate": [60, 30, 6] },
+    { "id": "bracket", "type": "union", "parts": ["plate", "boss_placed"] }
+  ]
+}
+```
+
+对象是一张平表，引用只认 id。追加一个对象、改一个 id、调整顺序，都不会悄悄改掉你没有碰过的几何。单位在文档头声明一次，内部统一换算成毫米。
+
+## 电气：连接关系是推导出来的
+
+```json
+{ "id": "W1", "type": "wire", "from": "PS1.V+", "to": "QF1.1", "net": "+24V" }
+```
+
+网表用并查集推导，不存储、不手工维护。网表、BOM 和原理图是同一份源的三次投影，因此不可能互相矛盾。两个不同的显式网络名落在同一个引脚上，就是短路，直接校验失败。
+
+## 二维：图框由几何算出
+
+外框范围从几何自动计算，不会有图形跑到框外。DXF 写成 AC1009（R12），这是至今所有 CAD 都还能直接打开的方言。
+
+## MCP 接入
+
+```json
+{
+  "mcpServers": {
+    "agentcad": { "command": "agentcad", "args": ["mcp"] }
+  }
+}
+```
+
+四个工具：`agentcad_describe`（能力清单）、`agentcad_validate`（诊断）、`agentcad_build`（导出并返回文件大小与 sha256）、`agentcad_info`（对象盘点）。
+
+## 能力边界（不吹）
+
+- **没有 B-rep 内核。** `union` 是三角网格合并，不是布尔运算；重叠的零件仍是重叠的壳。要做制造级实体，仍然得用 OpenCascade - 这是为 300KB 安装量做的刻意取舍。
+- **三维只出 STL/OBJ。** 不导 STEP，STEP 需要精确几何内核。
+- **不出 G 代码，不做有限元，三维曲面是多边形化的。**
+- **二维是制图，不是 BIM。**
+- **单位只做换算，不跟踪。** 内部一律毫米。
+
+## 测试
+
+```bash
+python -m unittest discover -s tests -v
+```
+
+23 项测试覆盖带孔三角化、回转体体积对解析圆柱、水密性、绕向自动修复、引用环、网络推导、短路检测、DXF 结构与 MCP 协议。跑测试同样零依赖。
+
+## 许可
+
+MIT，见 [LICENSE](LICENSE)。

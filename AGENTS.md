@@ -1,0 +1,64 @@
+# AGENTS.md
+
+Instructions for an autonomous agent driving agentcad. Read this instead of the
+CLI help text; it is written for a machine that cannot ask follow-up questions.
+
+## 1. Discover before you write
+
+Call the `agentcad_describe` tool (or `agentcad describe`). It returns every
+kind, object type, required field, unit name, output format and error code with
+a one-line meaning. Do not invent field names: an unknown field is ignored, but
+an unknown type fails with `OBJ.TYPE_UNKNOWN`.
+
+## 2. Validate before you build
+
+`agentcad_validate` is cheap and never writes files. Run it after every edit.
+The response is stable JSON:
+
+- `ok`: boolean, true when `errors` is empty
+- `errors[]`: `code`, `message`, optional `object`, `field`, `hint`, `data`
+- `warnings[]`: same shape, does not block a build
+
+Fix errors by reading `code` and `hint`. Do not retry the same document
+unchanged; nothing about validation is flaky.
+
+## 3. Build once the diagnostics are clean
+
+`agentcad_build` returns the written files with byte sizes and sha256, plus
+per-part mesh statistics (triangles, volume, watertight, bounding box). Check:
+
+- `ok === true`
+- every expected file is present in `files`
+- for solids: `watertight === true` unless overlapping shells were intended
+
+## 4. Patterns that work
+
+Append, do not rewrite. To add a hole, append a new object and reference it;
+do not regenerate the whole document.
+
+Prefer `extrude` with a `profile` over stacking boxes when the part is a plate.
+Holes are polygons: approximate circles with 24-32 points, or reuse
+`examples/generate.py`.
+
+Use `transform` to place a reusable part, and `union` to fuse. Keep the leaf
+object untouched so a second placement can reuse it.
+
+For ecad, write `device` objects first, then `wire` objects. Endpoint syntax is
+`deviceId.pinId` and must match a declared pin exactly.
+
+For draft, declare `layers` at document level before referencing them.
+
+## 5. Errors that mean "ask a human"
+
+- `SOLID.NOT_WATERTIGHT` together with a lower volume than expected: the profile
+  probably self-intersects.
+- `SOLID.TRIANGULATE_FAILED`: the polygon is too gnarly for ear clipping.
+  Simplify the outline or split it into two objects.
+- `ECAD.PIN_SHORTED`: the wiring intent is genuinely ambiguous; do not guess
+  which net name wins.
+
+## 6. Do not
+
+- Do not shell out to Blender, Eplan or AutoCAD.
+- Do not write files outside `out_dir`.
+- Do not treat warnings as errors, but do report them to the user.

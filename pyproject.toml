@@ -1,0 +1,28 @@
+[build-system]
+requires = ["setuptools>=61"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "agentcad"
+version = "0.1.0"
+description = "AI-native engineering toolkit: declarative 3D modelling, electrical schematics and 2D drafting, exposed over MCP and a non-interactive CLI."
+readme = "README.md"
+requires-python = ">=3.9"
+license = { text = "MIT" }
+authors = [{ name = "SXQ0607" }]
+keywords = ["ai", "agent", "mcp", "cad", "3d", "ecad", "eplan", "stl", "dxf", "headless"]
+classifiers = [
+  "Programming Language :: Python :: 3",
+  "License :: OSI Approved :: MIT License",
+  "Operating System :: OS Independent",
+  "Topic :: Scientific/Engineering",
+]
+
+[project.scripts]
+agentcad = "agentcad.cli:main"
+
+[project.urls]
+Homepage = "https://github.com/SXQ0607/K1"
+
+[tool.setuptools.packages.find]
+include = ["agentcad*"]
