@@ -318,17 +318,33 @@ def _ear_clip(ring, pts):
         n = len(idx)
         cut = False
         for k in range(n):
-            ia = idx[(k - 1) % n]
+            kprev = (k - 1) % n
+            knext = (k + 1) % n
+            ia = idx[kprev]
             ib = idx[k]
-            ic = idx[(k + 1) % n]
+            ic = idx[knext]
             a, b, c = pts[ia], pts[ib], pts[ic]
             if cross2(a, b, c) <= EPS:
                 continue
+            x0 = x1 = a[0]
+            y0 = y1 = a[1]
+            for q in (b, c):
+                if q[0] < x0:
+                    x0 = q[0]
+                elif q[0] > x1:
+                    x1 = q[0]
+                if q[1] < y0:
+                    y0 = q[1]
+                elif q[1] > y1:
+                    y1 = q[1]
             blocked = False
             for m in range(n):
-                if m in ((k - 1) % n, k, (k + 1) % n):
+                if m == kprev or m == k or m == knext:
                     continue
-                if point_in_tri(pts[idx[m]], a, b, c):
+                p = pts[idx[m]]
+                if p[0] < x0 or p[0] > x1 or p[1] < y0 or p[1] > y1:
+                    continue
+                if point_in_tri(p, a, b, c):
                     blocked = True
                     break
             if blocked:

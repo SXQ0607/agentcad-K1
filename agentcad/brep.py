@@ -91,35 +91,53 @@ def _stitch(edges):
     return loops, open_rings
 
 
-def _subdivide_edges(edges, verts, tol=1e-6, budget=4000000):
+def _subdivide_edges(edges, verts, candidates=None, tol=1e-6, budget=4000000):
     """Insert vertices that lie inside an edge, so T-junctions disappear.
 
     A boolean leaves a split point on one side of an edge but not the other.
     Walking each boundary edge and cutting it at any vertex lying on it turns
     those T-vertices into shared endpoints, which is what a closed shell needs.
-    The work is O(edges x vertices); above the budget it is skipped and the
-    face stays open, which stats() reports.
+
+    The candidate list is the face group's own vertices, not every vertex in the
+    part: a split point is always inserted into the polygons on both sides, so it
+    already belongs to the group whose boundary it cuts. That keeps the work at
+    sum(edges_face x verts_face) instead of edges x verts_all. Passing None
+    falls back to the whole vertex list, which is what a single-face part gets
+    anyway. Above the budget the pass is skipped and the face stays open, which
+    stats() reports.
     """
-    if len(edges) * len(verts) > budget:
+    if candidates is None:
+        candidates = range(len(verts))
+        pool = [(i, verts[i]) for i in candidates]
+    else:
+        pool = [(i, verts[i]) for i in candidates]
+    if len(edges) * len(pool) > budget:
         return edges
     out = []
+    tol2 = tol * tol
     for (u, v) in edges:
         pu = verts[u]
         pv = verts[v]
-        d = geom.v_sub(pv, pu)
-        l2 = geom.v_dot(d, d)
+        dx = pv[0] - pu[0]
+        dy = pv[1] - pu[1]
+        dz = pv[2] - pu[2]
+        l2 = dx * dx + dy * dy + dz * dz
         if l2 < 1e-18:
             continue
         cuts = []
-        for w in range(len(verts)):
+        for (w, pw) in pool:
             if w == u or w == v:
                 continue
-            pw = verts[w]
-            t = geom.v_dot(geom.v_sub(pw, pu), d) / l2
+            ax = pw[0] - pu[0]
+            ay = pw[1] - pu[1]
+            az = pw[2] - pu[2]
+            t = (ax * dx + ay * dy + az * dz) / l2
             if t <= 1e-9 or t >= 1.0 - 1e-9:
                 continue
-            proj = geom.v_add(pu, geom.v_scale(d, t))
-            if geom.v_len(geom.v_sub(pw, proj)) <= tol:
+            ex = ax - dx * t
+            ey = ay - dy * t
+            ez = az - dz * t
+            if ex * ex + ey * ey + ez * ez <= tol2:
                 cuts.append((t, w))
         if not cuts:
             out.append((u, v))
@@ -208,7 +226,8 @@ class Brep:
             boundary = [edge for edge in directed if (edge[1], edge[0]) not in directed]
             if not boundary:
                 continue
-            boundary = _subdivide_edges(boundary, verts)
+            local = sorted({i for tri in tris for edge in tri[1:] for i in edge})
+            boundary = _subdivide_edges(boundary, verts, local)
             loops, bad = _stitch(boundary)
             open_rings += bad
             if not loops:

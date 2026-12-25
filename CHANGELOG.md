@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.10.0
+
+- performance: a `subtract` with several separate tools now cuts them in one
+  tree instead of a chain, so the faces a cut leaves behind are not re-split by
+  every later cut. Six O8 holes in a 200x120x10 plate went from 12 400 ms to
+  66 ms (187x); the whole bench for the same input from 12 523 ms to 84 ms
+  (148x). Declined when a tool lies flush with a face of the base or when the
+  tools overlap - both fall back to the chain
+- performance: T-vertex stitching walks the face group's own vertices instead of
+  every vertex in the part; the six-hole b-rep went from 94 ms to 9 ms (10x)
+- performance: ear clipping prefilters the blocked-vertex test by bounding box,
+  the clip step returns early on an empty polygon list, and `Plane.split` inlines
+  its dot products; six-hole triangulation went from 8.1 ms to 1.6 ms
+- perf harness: `tools/bench.py` (five timed stages, JSON out) and
+  `tests/test_perf.py` (batched cut checked against the chain by volume, plus a
+  loose regression budget), so none of the numbers above is a claim
+- docs: `docs/PERF.md` - method, before/after, scale table, and what is still
+  slow (ear clipping is O(n^2), the boolean output carries 15x more triangles
+  than a merged shell)
+
 ## 0.9.2
 
 - docs: every repository URL now points at `SXQ0607/agentcad-K1` - the repository

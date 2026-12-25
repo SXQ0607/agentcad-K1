@@ -1,0 +1,83 @@
+# Speed, measured
+
+Every number here was produced on one machine (Windows 11, Python 3.13.13, no
+GPU, single thread) by `python tools/bench.py`. The job is identical on every
+run: a 200 x 120 x 10 mm plate, drilled with a grid of O8 holes at 24 segments
+each, then merged into a b-rep, then written as STEP.
+
+The baseline is tag `v0.9.2`. `repeat` is 3 and the table reports the best of
+the three, because a single sample on a shared desktop is noise.
+
+## Same input, six holes
+
+| Stage | 0.9.2 | 0.10.0 | Speed-up |
+| --- | --- | --- | --- |
+| boolean, six tools | 12 400.4 ms | 66.3 ms | 187.2x |
+| b-rep merge + T-vertex stitch | 94.5 ms | 9.1 ms | 10.4x |
+| triangulation of the six-hole profile | 8.1 ms | 1.6 ms | 5.0x |
+| extrude | 8.6 ms | 1.9 ms | 4.5x |
+| STEP write | 11.1 ms | 5.5 ms | 2.0x |
+| whole bench | 12 522.7 ms | 84.4 ms | 148.5x |
+
+Run-to-run spread on this desktop is about 10% (the boolean has been measured at
+59 ms and at 66 ms on different runs); the figures above are the conservative
+pair, so a claim built on them does not depend on a lucky sample.
+
+## What made the difference
+
+1. **Batched cut.** `boolean` with `subtract` and several tools used to fold them
+   one at a time: each cut re-split the faces the previous cut had just made, and
+   the fragment count compounded - six holes gave 29 288 triangles where one cut
+   gives about 6 500. A - B - C is A - (B u C) when the tools are separate, so the
+   tools now go into one tree and the plate is cut once. The shortcut is declined
+   when a tool lies flush with a face of the base, or when tools overlap: there
+   the chain runs, because two solids per cut is the case BSP handles predictably.
+2. **Local T-vertex stitching.** `_subdivide_edges` used to test every boundary
+   edge against every vertex in the part, and gave up above a 4M-comparison
+   budget. A split point is inserted on both sides of the cut, so it always
+   belongs to the face group whose boundary it cuts; the candidate list is now
+   that group's own vertices.
+3. **Cheaper inner loops.** Ear clipping skips the blocked-vertex test when the
+   candidate lies outside the candidate triangle's bounding box; `clip_polygons`
+   returns immediately on an empty list (that recursion was most of the call
+   count); the plane dot products in `Plane.split` are inlined.
+
+## Scale
+
+Same plate, more holes, 0.10.0, one run each:
+
+| Holes | boolean | triangulate | extrude | b-rep | STEP | triangles out |
+| --- | --- | --- | --- | --- | --- | --- |
+| 6 | 66 ms | 1.6 ms | 1.9 ms | 9 ms | 5 ms | 6 520 |
+| 24 | 394 ms | 23 ms | 29 ms | 106 ms | 30 ms | 23 996 |
+| 50 | 1 604 ms | 120 ms | 163 ms | 472 ms | 42 ms | 87 904 |
+| 200 | 9 997 ms | 2 466 ms | 2 077 ms | 149 ms | 228 ms | 449 740 |
+
+For reference, 0.9.2 needed 12.4 s for the six-hole case, so the same budget now
+buys 200 holes - an input 33x larger in triangles - in 15 s.
+
+## Still slow, honestly
+
+- **Ear clipping is O(n^2).** The 200-hole plate spends 2.5 s triangulating the
+  profile (4 804 points), and the boolean output spends most of its 10 s the same
+  way. Monotone-polygon decomposition would fix it; the bounding-box filter only
+  cut the constant.
+- **The boolean output fragments.** 200 holes produce 449 740 triangles where a
+  merged shell needs roughly 30 000: coplanar pieces from successive splits are
+  never merged. `Brep.from_mesh` merges them in 149 ms, so the fix is to
+  triangulate the merged b-rep instead of the polygon soup - next step, not this
+  release.
+- **`manifold()` is false on boolean output.** It was false in 0.9.2 too: the
+  b-rep is stitched (`open_rings` 0), but T-vertices the boolean leaves make some
+  edges look single-use.
+- **The STEP win is small.** 1.8x per call, same file size: the cost there is the
+  entity text, not the lookups.
+
+## Reproduce
+
+```bash
+git checkout v0.9.2 && python tools/bench.py --nx 3 --ny 2 --tools 6 --repeat 3
+git checkout main   && python tools/bench.py --nx 3 --ny 2 --tools 6 --repeat 3
+python tools/bench.py --nx 6 --ny 4 --tools 24 --repeat 3
+python tools/bench.py --nx 20 --ny 10 --tools 200
+```

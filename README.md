@@ -51,11 +51,32 @@ An honest scoreboard. "Wins" means measurably faster or steadier, "loses" means 
 | Batch and parallel | single GUI instance, background processes | stateless calls, parallel by default | **wins** |
 | Licence | commercial seats, yearly | MIT | **wins** |
 | Geometry | B-rep exact surfaces with tolerance | polygon meshes, faceted | loses |
-| Booleans | full union / difference / intersect | `union` merges meshes only | loses |
-| STEP / IGES | yes, for exact downstream exchange | no, mesh only | loses |
+| Booleans | exact B-rep union / difference / intersect | real cuts (BSP CSG) on polygon meshes, no exact b-rep | loses |
+| STEP / IGES | yes, exact b-rep for any shape | AP214 out and back in; analytic surfaces only for cylinders and cones, planar facets elsewhere; no IGES | loses |
 | Freeform surfaces | NURBS, sculpting, modifier stacks | none | loses |
 | Drawing standards | full GB/ISO annotation, symbol libraries, frames | lines, circles, arcs, text, linear dimensions | loses |
 | Electrical depth | symbol libraries, terminal blocks, cross-page refs | devices, pins, wires, netlist, BOM | close |
+
+## Speed, measured
+
+`tools/bench.py` runs the same job on every version: a 200 x 120 x 10 mm plate,
+drilled with a grid of O8 holes at 24 segments. Six holes, best of three:
+
+| Stage | 0.9.2 | 0.10.0 | Speed-up |
+| --- | --- | --- | --- |
+| boolean cut, six tools | 12 400 ms | 66 ms | **187x** |
+| b-rep merge + T-vertex stitch | 95 ms | 9 ms | 10x |
+| triangulation of the profile | 8.1 ms | 1.6 ms | 5x |
+| extrude | 8.6 ms | 1.9 ms | 4x |
+| STEP write | 11 ms | 5.5 ms | 2x |
+| the whole bench | 12 523 ms | 84 ms | **148x** |
+
+Three changes account for it: a batched cut (one tree for all tools instead of a
+chain), T-vertex stitching limited to the face group's own vertices, and an ear
+clipping pass that skips most blocked-vertex tests by bounding box. The same
+12 seconds now buys 200 holes instead of 6. What is still slow, and by how much,
+is in `docs/PERF.md`: the 200-hole profile takes 2.5 s in the ear clipper, and
+the boolean output carries about 15x more triangles than a merged shell needs.
 
 ## What you get
 

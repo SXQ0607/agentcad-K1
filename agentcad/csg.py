@@ -58,10 +58,11 @@ class Plane:
         verts = poly[0]
         n = self.normal
         w = self.w
+        nx, ny, nz = n
         kinds = []
         poly_kind = COPLANAR
         for v in verts:
-            t = geom.v_dot(n, v) - w
+            t = nx * v[0] + ny * v[1] + nz * v[2] - w
             kind = BACK if t < -EPS else (FRONT if t > EPS else COPLANAR)
             kinds.append(kind)
             poly_kind |= kind
@@ -91,10 +92,13 @@ class Plane:
             if kind_i != FRONT:
                 b.append(vi)
             if (kind_i | kind_j) == SPANNING:
-                denom = geom.v_dot(n, geom.v_sub(vj, vi))
+                ex = vj[0] - vi[0]
+                ey = vj[1] - vi[1]
+                ez = vj[2] - vi[2]
+                denom = nx * ex + ny * ey + nz * ez
                 if abs(denom) > 1e-15:
-                    t = (w - geom.v_dot(n, vi)) / denom
-                    point = geom.v_add(vi, geom.v_scale(geom.v_sub(vj, vi), t))
+                    t = (w - (nx * vi[0] + ny * vi[1] + nz * vi[2])) / denom
+                    point = (vi[0] + ex * t, vi[1] + ey * t, vi[2] + ez * t)
                     f.append(point)
                     b.append(point)
         if len(f) >= 3:
@@ -153,6 +157,8 @@ class Node:
 
     def clip_polygons(self, polygons):
         """Remove every part of polygons that lies inside this solid."""
+        if not polygons:
+            return []
         if self.plane is None:
             return list(polygons)
         front = []
@@ -242,19 +248,37 @@ def _earclip(pts):
         count = len(idx)
         cut = False
         for k in range(count):
-            ia = idx[(k - 1) % count]
+            kprev = (k - 1) % count
+            knext = (k + 1) % count
+            ia = idx[kprev]
             ib = idx[k]
-            ic = idx[(k + 1) % count]
+            ic = idx[knext]
             a = pts[ia]
             b = pts[ib]
             c = pts[ic]
             if geom.cross2(a, b, c) <= 1e-12:
                 continue
+            x0 = a[0]
+            x1 = a[0]
+            y0 = a[1]
+            y1 = a[1]
+            for q in (b, c):
+                if q[0] < x0:
+                    x0 = q[0]
+                elif q[0] > x1:
+                    x1 = q[0]
+                if q[1] < y0:
+                    y0 = q[1]
+                elif q[1] > y1:
+                    y1 = q[1]
             blocked = False
             for m in range(count):
-                if m in ((k - 1) % count, k, (k + 1) % count):
+                if m == kprev or m == k or m == knext:
                     continue
-                if geom.point_in_tri(pts[idx[m]], a, b, c):
+                p = pts[idx[m]]
+                if p[0] < x0 or p[0] > x1 or p[1] < y0 or p[1] > y1:
+                    continue
+                if geom.point_in_tri(p, a, b, c):
                     blocked = True
                     break
             if blocked:
@@ -344,6 +368,44 @@ def polygons_of_merged(mesh):
     return polys or None
 
 
+def _disjoint(meshes, tol=1e-9):
+    """True when no two bounding boxes overlap, i.e. the solids are separate."""
+    boxes = [m.bounds() for m in meshes]
+    for i in range(len(boxes)):
+        a_lo, a_hi = boxes[i]
+        for j in range(i + 1, len(boxes)):
+            b_lo, b_hi = boxes[j]
+            if (a_lo[0] < b_hi[0] - tol and b_lo[0] < a_hi[0] - tol
+                    and a_lo[1] < b_hi[1] - tol and b_lo[1] < a_hi[1] - tol
+                    and a_lo[2] < b_hi[2] - tol and b_lo[2] < a_hi[2] - tol):
+                return False
+    return True
+
+
+def _surface_keys(polys):
+    """Quantised (normal, offset) keys, orientation kept.
+
+    Two faces on one plane pointing the same way are a contact the one-tree cut
+    handles less predictably than the chain. A bore wall and the tool that made
+    it share the plane but point opposite ways - that is the healthy case, and
+    keeping orientation in the key is what tells the two apart.
+    """
+    keys = set()
+    for (_verts, plane) in polys:
+        n = plane.normal
+        keys.add((round(n[0], 6), round(n[1], 6), round(n[2], 6), round(plane.w, 6)))
+    return keys
+
+
+def _surface_polys(mesh):
+    part = polygons_of_merged(mesh)
+    if part is None:
+        part = polygons_of(mesh)
+    if not part:
+        raise ValueError("boolean operand produced no polygons")
+    return part
+
+
 def _node(mesh):
     polys = polygons_of_merged(mesh)
     if polys is None:
@@ -365,9 +427,7 @@ def union(a, b):
     return mesh_of(na.all_polygons())
 
 
-def subtract(a, b):
-    na = _node(a)
-    nb = _node(b)
+def _subtract_nodes(na, nb):
     na.invert()
     na.clip_to(nb)
     nb.clip_to(na)
@@ -377,6 +437,10 @@ def subtract(a, b):
     na.build(nb.all_polygons())
     na.invert()
     return mesh_of(na.all_polygons())
+
+
+def subtract(a, b):
+    return _subtract_nodes(_node(a), _node(b))
 
 
 def intersect(a, b):
@@ -405,6 +469,22 @@ def boolean(meshes, op="union"):
         raise ValueError("boolean needs at least one operand")
     if len(items) == 1:
         return geom.Mesh(list(items[0].verts), list(items[0].tris))
+    if op == "subtract" and len(items) > 2 and _disjoint(items[1:]):
+        # A - B - C is A - (B u C) when the tools are separate. One tree instead
+        # of a chain: each extra cut would otherwise re-split the faces the
+        # previous cut already made, and the fragment count compounds.
+        base_polys = _surface_polys(items[0])
+        tools = [_surface_polys(mesh) for mesh in items[1:]]
+        base_keys = _surface_keys(base_polys)
+        flush = any(base_keys & _surface_keys(part) for part in tools)
+        if not flush:
+            # A tool lying flush with a face of the base is left to the chain:
+            # there each cut only ever sees two solids, which handles contact
+            # predictably. Everything else takes the one-tree path.
+            merged = []
+            for part in tools:
+                merged.extend(part)
+            return _subtract_nodes(Node(base_polys), Node(merged))
     result = items[0]
     for other in items[1:]:
         result = fn(result, other)
