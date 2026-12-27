@@ -73,6 +73,32 @@ buys 200 holes - an input 33x larger in triangles - in 15 s.
 - **The STEP win is small.** 1.8x per call, same file size: the cost there is the
   entity text, not the lookups.
 
+## Parallel: many variants at once
+
+`agentcad batch ... --jobs N` builds each row in its own process (`0` = every
+core). A variant is a pure function of the template text and one row, so the
+rows share nothing and the split is exact, not approximate.
+
+| Job | Variants | Serial | 16 workers | 32 workers |
+| --- | --- | --- | --- | --- |
+| 24-hole plate | 64 | 4.96 s | 1.22 s (4.1x) | 1.60 s (3.1x) |
+| 200-hole plate | 16 | 18.14 s | 2.09 s (8.7x) | 2.05 s (8.9x) |
+
+Two honest notes. The 24-hole case is too light per variant (about 78 ms), so
+process start-up eats most of the win - the heavier the variant, the closer the
+speed-up gets to the core count. And this machine has 16 physical cores:
+32 workers buy nothing over 16. Combined with the single-job numbers above
+(187x on the boolean), batch throughput on the same variants is about 1 600x the
+0.9.2 baseline.
+
+## What did not work
+
+A linked-ring ear clipper with a grid over the containment test was written and
+measured, not shipped: 200 holes went from 2.5 s to 3.6 s, and the boolean from
+10 s to 21 s. In this geometry the candidate triangles often span several cells,
+so the lookup cost more than the scan it replaced. It was reverted. Monotone
+decomposition is still the open item.
+
 ## Reproduce
 
 ```bash
@@ -80,4 +106,5 @@ git checkout v0.9.2 && python tools/bench.py --nx 3 --ny 2 --tools 6 --repeat 3
 git checkout main   && python tools/bench.py --nx 3 --ny 2 --tools 6 --repeat 3
 python tools/bench.py --nx 6 --ny 4 --tools 24 --repeat 3
 python tools/bench.py --nx 20 --ny 10 --tools 200
+agentcad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/batch --jobs 0
 ```

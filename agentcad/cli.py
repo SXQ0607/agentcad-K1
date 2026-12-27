@@ -154,7 +154,8 @@ def cmd_views(args):
 def cmd_batch(args):
     from .batch import run as run_batch
     out_dir = args.out or os.path.join("out", "batch")
-    report = run_batch(args.template, args.table, out_dir, limit=args.limit)
+    report = run_batch(args.template, args.table, out_dir, limit=args.limit,
+                       jobs=args.jobs)
     payload = report.to_dict()
     payload["kind"] = "batch"
     payload["out_dir"] = os.path.abspath(out_dir)
@@ -303,6 +304,7 @@ def build_parser():
     p.add_argument("table")
     p.add_argument("-o", "--out", default=None, help="output directory (default out/batch)")
     p.add_argument("--limit", type=int, default=None, help="only the first N rows")
+    p.add_argument("--jobs", type=int, default=1, help="worker processes, 0 = every core")
     p.set_defaults(func=cmd_batch)
 
     p = sub.add_parser("inspect", help="print-readiness report for a solid")

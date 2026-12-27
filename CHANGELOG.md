@@ -1,5 +1,19 @@
 # Changelog
 
+## 0.11.0
+
+- batch: `--jobs N` builds variants in separate processes (`0` = every
+  core). 16 variants of a 200-hole plate went from 18.1 s to 2.1 s (8.7x) on this
+  16-core machine; a light variant set gains less (64 x 24 holes: 4.96 s to
+  1.22 s) because process start-up dominates. `stats.jobs` reports what
+  actually ran, and a row is a pure function of template plus row, so the split
+  is exact
+- test: `tests/test_batch_jobs.py` runs the CLI with two workers and checks the
+  variants and volumes against the parameter table
+- docs: `docs/PERF.md` gains the parallel tables and a "what did not work"
+  note: a grid-backed ear clipper was tried, measured slower (200 holes 2.5 s to
+  3.6 s), and reverted instead of shipped
+
 ## 0.10.0
 
 - performance: a `subtract` with several separate tools now cuts them in one

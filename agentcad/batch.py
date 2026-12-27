@@ -1,10 +1,9 @@
 """Parameterised batch build: one template, many variants.
 
-The template is plain agentcad JSON with placeholders such as
-"height": "{{thickness}}". Substitution happens on the JSON text, so a
-placeholder can stand in for a number, a string or a whole array.
+A variant is a pure function of the template text and one row of the parameter
+table, so the rows can be built in separate processes. `jobs=0` uses every core.
 
-    agentcad batch bracket.tpl.json sizes.csv -o out/sizes
+    agentcad batch bracket.tpl.json sizes.csv -o out/sizes --jobs 0
 """
 
 from __future__ import annotations
@@ -45,7 +44,55 @@ def substitute(text, params):
     return PLACEHOLDER.sub(repl, text), missing
 
 
-def run(template_path, table_path, out_dir, limit=None):
+def build_variant(job):
+    """Build one variant. Module level so worker processes can pickle it."""
+    template, row, out_dir, index = job
+    name = str(row.get("name") or "").strip() or ("variant_%02d" % (index + 1))
+    body, missing = substitute(template, row)
+    if missing:
+        return {"name": name, "failure": {
+            "code": "BATCH.PARAM_MISSING",
+            "message": "%s: no value for %s" % (name, ", ".join(sorted(missing))),
+            "data": {"missing": sorted(missing)},
+        }}
+    try:
+        payload = json.loads(body)
+    except json.JSONDecodeError as exc:
+        return {"name": name, "failure": {
+            "code": "BATCH.TEMPLATE_INVALID",
+            "message": "%s: %s" % (name, exc),
+            "data": {},
+        }}
+
+    doc = Document(payload)
+    doc.name = name
+    report = build_document(doc, out_dir=os.path.join(out_dir, safe_name(name)))
+    entry = {
+        "name": name,
+        "params": {k: v for k, v in row.items() if k != "name"},
+        "ok": report.ok,
+        "errors": report.errors,
+        "warnings": sorted({w["code"] for w in report.warnings}),
+        "files": report.files,
+    }
+    if report.ok:
+        parts = report.stats.get("parts")
+        if isinstance(parts, list) and parts:
+            entry["volume"] = parts[0]["mesh"]["volume"]
+            entry["triangles"] = parts[0]["mesh"]["triangles"]
+        else:
+            entry["stats"] = {k: v for k, v in report.stats.items()
+                              if k in ("devices", "wires", "entities")}
+    return {"name": name, "entry": entry}
+
+
+def _worker_count(jobs, rows):
+    if not jobs or int(jobs) <= 0:
+        jobs = os.cpu_count() or 1
+    return max(1, min(int(jobs), len(rows)))
+
+
+def run(template_path, table_path, out_dir, limit=None, jobs=1):
     rep = Report()
     try:
         with open(template_path, "r", encoding="utf-8") as fh:
@@ -60,49 +107,31 @@ def run(template_path, table_path, out_dir, limit=None):
         rep.error("IO.NOT_FOUND", "cannot read parameter table: %s" % exc)
         return rep
     if not rows:
-        rep.error("BATCH.PARAM_MISSING", "parameter table has no data rows", data={"header": header})
+        rep.error("BATCH.PARAM_MISSING", "parameter table has no data rows",
+                  data={"header": header})
         return rep
     if limit:
         rows = rows[:int(limit)]
 
+    plan = [(template, row, out_dir, i) for i, row in enumerate(rows)]
+    workers = _worker_count(jobs, rows)
+    if workers > 1:
+        from concurrent.futures import ProcessPoolExecutor
+        with ProcessPoolExecutor(max_workers=workers) as pool:
+            results = list(pool.map(build_variant, plan))
+    else:
+        results = [build_variant(job) for job in plan]
+
     variants = []
     failed = 0
-    for i, row in enumerate(rows):
-        name = str(row.get("name") or "").strip() or ("variant_%02d" % (i + 1))
-        body, missing = substitute(template, row)
-        if missing:
-            rep.error("BATCH.PARAM_MISSING",
-                      "%s: no value for %s" % (name, ", ".join(sorted(missing))),
-                      obj=name, data={"missing": sorted(missing), "header": header})
+    for item in results:
+        if "failure" in item:
+            bad = item["failure"]
+            rep.error(bad["code"], bad["message"], obj=item["name"], data=bad["data"])
             failed += 1
             continue
-        try:
-            payload = json.loads(body)
-        except json.JSONDecodeError as exc:
-            rep.error("BATCH.TEMPLATE_INVALID", "%s: %s" % (name, exc), obj=name)
-            failed += 1
-            continue
-
-        doc = Document(payload)
-        doc.name = name
-        report = build_document(doc, out_dir=os.path.join(out_dir, safe_name(name)))
-        entry = {
-            "name": name,
-            "params": {k: v for k, v in row.items() if k != "name"},
-            "ok": report.ok,
-            "errors": report.errors,
-            "warnings": sorted({w["code"] for w in report.warnings}),
-            "files": report.files,
-        }
-        if report.ok:
-            parts = report.stats.get("parts")
-            if isinstance(parts, list) and parts:
-                entry["volume"] = parts[0]["mesh"]["volume"]
-                entry["triangles"] = parts[0]["mesh"]["triangles"]
-            else:
-                entry["stats"] = {k: v for k, v in report.stats.items()
-                                  if k in ("devices", "wires", "entities")}
-        else:
+        entry = item["entry"]
+        if not entry["ok"]:
             failed += 1
         variants.append(entry)
 
@@ -128,6 +157,7 @@ def run(template_path, table_path, out_dir, limit=None):
         "table": os.path.basename(table_path),
         "variants": len(variants),
         "failed": failed,
+        "jobs": workers,
         "names": [v["name"] for v in variants],
     })
     return rep

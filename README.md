@@ -78,6 +78,10 @@ clipping pass that skips most blocked-vertex tests by bounding box. The same
 is in `docs/PERF.md`: the 200-hole profile takes 2.5 s in the ear clipper, and
 the boolean output carries about 15x more triangles than a merged shell needs.
 
+`agentcad batch ... --jobs 0` builds variants in parallel: 16 variants of a
+200-hole plate take 2.1 s instead of 18.1 s on a 16-core machine; light variants
+gain less because process start-up dominates.
+
 ## What you get
 
 | Domain | Replaces | Object types | Outputs |
