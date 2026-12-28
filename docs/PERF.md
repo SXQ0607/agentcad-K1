@@ -99,6 +99,40 @@ measured, not shipped: 200 holes went from 2.5 s to 3.6 s, and the boolean from
 so the lookup cost more than the scan it replaced. It was reverted. Monotone
 decomposition is still the open item.
 
+## v0.12.0: candidate slice shipped, merge module not shipped
+
+Ear clipping used to walk every live vertex of the ring for each candidate ear.
+It now walks the ring in x order and only the slice whose x falls inside the
+candidate triangle's box, with a duplicate-aware live counter for the repeated
+points a bridge leaves behind. Same ear order, same output, less work.
+
+Same input, alternating old and new inside one session so CPU drift hits both
+sides equally (200-hole plate; this machine was running about 3x slower than
+usual, so read the ratio, not the absolute):
+
+| Stage | v0.10.0 | v0.12.0 | Ratio |
+| --- | --- | --- | --- |
+| triangulate the profile | 6 434 ms | 4 145 ms | 1.55x |
+| extrude | 6 775 ms | 4 010 ms | 1.69x |
+| boolean | 30 090 ms | 25 689 ms | 1.17x |
+| whole bench | 44 448 ms | 35 087 ms | 1.27x |
+
+At 24 holes the difference is inside the noise (580 points): the slice only pays
+off when the ring is long.
+
+A `merge_fragments` module was written to rebuild one shell out of the boolean
+fragments (brep faces, projected and triangulated again). It was measured and not
+shipped: six holes went 6 520 -> 3 676 triangles (1.8x) but the merge itself cost
+1.1 s, 24 holes went 23 996 -> 23 776 (1.0x), and watertightness did not change.
+Large faces with many hole loops mostly fall back to copying, so the pass cost a
+second full traversal and bought little. The code was removed, not left behind.
+
+Still open, and this is the whole of the remaining distance to another 100x:
+triangulating one face that carries a hundred hole loops. Bridge-then-ear-clip is
+what fails there. Scanline banding (cut the face into trapezoid bands between
+hole rows and triangulate each band) or monotone decomposition are the two
+candidates; either one also makes `merge_fragments` worth finishing.
+
 ## Reproduce
 
 ```bash

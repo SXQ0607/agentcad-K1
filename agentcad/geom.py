@@ -8,6 +8,7 @@ scripts break.
 
 from __future__ import annotations
 
+import bisect
 import math
 
 EPS = 1e-9
@@ -310,6 +311,14 @@ def _bridge(ring, hole, pts):
 
 def _ear_clip(ring, pts):
     idx = list(ring)
+    # Candidates are walked in x order and only the slice that overlaps the
+    # candidate triangle is visited: the containment test is the whole cost of
+    # this loop, and most of the ring is nowhere near a given ear.
+    order = sorted(idx, key=lambda pid: pts[pid][0])
+    xs = [pts[pid][0] for pid in order]
+    live = {}
+    for pid in idx:
+        live[pid] = live.get(pid, 0) + 1
     tris = []
     guard = 0
     limit = 8 * len(idx) + 200
@@ -338,11 +347,13 @@ def _ear_clip(ring, pts):
                 elif q[1] > y1:
                     y1 = q[1]
             blocked = False
-            for m in range(n):
-                if m == kprev or m == k or m == knext:
+            hi = bisect.bisect_right(xs, x1)
+            for pos in range(bisect.bisect_left(xs, x0), hi):
+                pid = order[pos]
+                if pid == ia or pid == ib or pid == ic or live.get(pid, 0) == 0:
                     continue
-                p = pts[idx[m]]
-                if p[0] < x0 or p[0] > x1 or p[1] < y0 or p[1] > y1:
+                p = pts[pid]
+                if p[1] < y0 or p[1] > y1:
                     continue
                 if point_in_tri(p, a, b, c):
                     blocked = True
@@ -351,6 +362,7 @@ def _ear_clip(ring, pts):
                 continue
             tris.append((ia, ib, ic))
             idx.pop(k)
+            live[ib] -= 1
             cut = True
             break
         if not cut:

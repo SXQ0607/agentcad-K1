@@ -1,5 +1,18 @@
 # Changelog
 
+## 0.12.0
+
+- performance: ear clipping walks the ring in x order and tests only the slice
+  that overlaps the candidate triangle's bounding box, with a duplicate-aware
+  live counter for bridged points. On a 200-hole plate, alternating old and new
+  in one session: triangulation 6 434 -> 4 145 ms (1.55x), extrude
+  6 775 -> 4 010 ms (1.69x), whole bench 44 448 -> 35 087 ms (1.27x). At 24 holes
+  the change is inside the noise
+- not shipped: a `merge_fragments` prototype (rebuild one shell from boolean
+  fragments through brep faces) measured 6 520 -> 3 676 triangles for six holes
+  but 23 996 -> 23 776 for 24, at 1.1-4.3 s per call. The code was removed and
+  the measurement kept in `docs/PERF.md`
+
 ## 0.11.0
 
 - batch: `--jobs N` builds variants in separate processes (`0` = every
