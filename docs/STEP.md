@@ -1,96 +1,63 @@
-# STEP export: how it works, what it does not do
+# STEP export and import: current scope and verification
 
-`agentcad step FILE -o DIR` writes one AP214 (AUTOMOTIVE_DESIGN) file per root
-object. `build --formats stl,obj,step` does the same inside a normal build.
+This document describes the code in the local K1CAD 0.13 repair branch.
 
-## 1. File skeleton
+## Export paths
 
-The writer emits the smallest entity set a reader needs, in this order:
+There are two routes that both write AP214 text files, but they do **not** choose geometry identically:
 
-| Layer | Entities |
-| --- | --- |
-| product | APPLICATION_CONTEXT, PRODUCT_CONTEXT, PRODUCT, PRODUCT_DEFINITION_FORMATION, PRODUCT_DEFINITION_CONTEXT, PRODUCT_DEFINITION, PRODUCT_DEFINITION_SHAPE |
-| units | SI_UNIT millimetre, radian, steradian, UNCERTAINTY_MEASURE_WITH_UNIT (1e-6 mm) |
-| context | GEOMETRIC_REPRESENTATION_CONTEXT(3) + GLOBAL_UNIT_ASSIGNED_CONTEXT + GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT |
-| geometry | CARTESIAN_POINT, DIRECTION, VECTOR, AXIS2_PLACEMENT_3D, VERTEX_POINT |
-| topology | LINE, EDGE_CURVE, ORIENTED_EDGE, EDGE_LOOP, FACE_OUTER_BOUND, FACE_BOUND |
-| surface | PLANE, ADVANCED_FACE |
-| solid | CLOSED_SHELL, MANIFOLD_SOLID_BREP, ADVANCED_BREP_SHAPE_REPRESENTATION, SHAPE_DEFINITION_REPRESENTATION |
+1. **`k1cad step FILE` / MCP `k1cad_step`** calls `steper.build`:
+   - `surface="auto"` (default): cylinder and cone primitives, and `transform` wrappers containing only pure translation with no non-default `scale`/rotation/mirror, are written with analytic `CYLINDRICAL_SURFACE` or `CONICAL_SURFACE` plus plane caps and `CIRCLE`/`LINE` edges.
+   - Non-default `scale` is **not** supported by the analytic primitive path and falls back to polyhedral STEP. This is deliberate: the polyhedral mesh already contains the scaled geometry, whereas ignoring `scale` would write an incorrectly sized exact-looking primitive.
+   - Other roots and `--surface faceted` use the planar-facet writer.
+   - `surface="analytic"` is accepted for interface compatibility; roots that cannot use an analytic primitive still fall back to polyhedral and report `parts[i].surface: "polyhedral"`. Read that field before making claims.
+   - A non-default `scale` on a cylinder (`scale: [2,2,2]` for example) therefore exports a correctly scaled polyhedral STEP, not an unscaled analytic STEP.
+2. **`k1cad build --formats ...step`** calls the regular `solid.build` exporter, which uses `Brep.from_mesh` and the planar-facet writer for roots. Use `k1cad step` when you want automatic analytic primitives.
 
-Points, directions, vertices and edge curves are deduplicated by coordinate, so
-an edge shared by two faces is written once and referenced twice - which is what
-makes the shell closed instead of a pile of disconnected patches.
+Both paths report STEP files in `report.files` and `check_step` runs in `steper.build` to check file structure.
 
-## 2. Mesh to b-rep, six steps
+## Planar-facet writer
 
-1. Weld vertices on a 1e-6 mm grid (a boolean leaves duplicate coordinates).
-2. Group triangles by plane: quantised normal (1e-3) plus distance (1e-3).
-3. For each group, collect directed edges; an edge whose reverse is absent is on
-   the face boundary.
-4. Insert any vertex that lies inside a boundary edge, so T-junctions from the
-   boolean become shared endpoints (`_subdivide_edges`).
-5. Chain the boundary edges into rings; the largest ring is the outer loop, the
-   rest are holes. Ring winding is fixed against the face normal.
-6. Emit one ADVANCED_FACE per ring set, one CLOSED_SHELL, one MANIFOLD_SOLID_BREP.
+`Brep.from_mesh` / `Brep.from_solid` merges coplanar triangles, welds vertices on a small coordinate grid and subdivides boundary edges to stitch T-vertices before chaining loops. The STEP writer then emits `CLOSED_SHELL`, `MANIFOLD_SOLID_BREP` and `ADVANCED_FACE` entities with `PLANE` surfaces for faceted geometry.
 
-Step 4 is the difference between "looks closed" and "is closed". Without it the
-cut bracket reports boundary edges in the mesh and stays non-manifold in b-rep.
+Consequences:
 
-## 3. Why planar faces and not analytic surfaces
+- A 48-segment cylinder that is not on the analytic path has 48 planar side faces; it is not an exact cylinder surface.
+- A `boolean` result is polyhedral. Holes cut by a faceted boolean tool remain faceted in STEP.
+- A topological mesh `watertight` check is different from a downstream kernel's solid validity check.
 
-A true cylinder in STEP needs CYLINDRICAL_SURFACE plus two circle edges, and a
-circle edge needs either a full-circle seam edge or TRIMMED_CURVE with parameter
-bounds. Readers differ on how they resolve those, and a wrong `same_sense`
-gives an inside-out face that only some kernels reject. Planar facets have none
-of that ambiguity: every reader accepts PLANE, LINE and a closed polygon loop.
+## STEP import and triangulation
 
-So a 48-segment cylinder is exported as 48 planar strips. The radius is exact at
-each facet vertex; the surface type is PLANE. Analytic surfaces are the next
-milestone, not a hidden promise.
+`import-step` (`step_import.py`) is a bounded reader for the documented AP214 subset used by this project first, not a general industrial STEP importer. It supports the entities listed in `agentcad/step_import.py` and CLI/MCP output `problems`.
 
-## 4. Precision
+- `to_document` only reconstructs a primitive when it is unambiguous (currently the supported single cylinder/cone cases). It returns `None` for general faceted shapes instead of inventing a primitive.
+- `import-step --mesh` triangulates what the reader parsed into STL. Check the reported `mesh.watertight` and `problems` before using it downstream.
 
-| Source | Budget |
-| --- | --- |
-| vertex weld | 1e-6 mm |
-| plane grouping | 1e-3 on normal and offset |
-| boolean split | 1e-7 mm plane distance |
-| chord error of a facet ring | r * (1 - cos(pi / n)), n = segment count |
-| file uncertainty | 1e-6 mm |
+## What verification currently proves
 
-For a 48-segment bore of radius 12 mm the chord error is 0.013 mm. Raise
-`segments` when that matters; the file size grows linearly.
+Current unit tests check:
 
-## 5. Verification
+- internal entity references, headers and closed-manifold metadata from the project's own checker (`check_step`),
+- selected round-trips written by this project and read back by this project,
+- volumes and bounding behaviour for selected primitives and regression cases,
+- the non-default `scale` regression to ensure geometry is not silently unscaled.
 
-`check_step` re-reads the written file and checks six things: the header
-marker, the closing marker, a DATA section, balanced parentheses, unique entity
-ids, and that every `#id` reference resolves. It also counts ADVANCED_FACE,
-EDGE_CURVE, ORIENTED_EDGE, EDGE_LOOP, CLOSED_SHELL and MANIFOLD_SOLID_BREP.
+## What it does not prove
 
-Measured on this machine:
+`check_step` checks structure and references; it is **not** a solid-kernel validity proof. As of this patch:
 
-| Case | Faces | Entities | Bytes | Check |
-| --- | --- | --- | --- | --- |
-| box 30 x 20 x 10 | 6 | 124 | 5,017 | pass |
-| cut bracket (bore + slot) | 50 | 2,386 | 93,389 | pass |
+- OpenCascade (`OCP` / `cadquery-ocp`) `BRepCheck_Analyzer` and `STEPControl_Reader` acceptance are **not** in CI.
+- FreeCAD and commercial CAD importers are **not** in CI.
+- Round-trip of arbitrary STEP files produced by external tools is not fully covered.
 
-What this proves: the file is structurally well formed and internally
-consistent. What it does not prove: that a specific commercial kernel imports
-it. No CAD kernel is installed on this machine (no OCC/OCP, no FreeCAD), so that
-test has not been run and is not claimed.
+## Required release gate for manufacturing claims
 
-## 6. Gaps and the route
+Before describing K1CAD STEP as manufacturing-interchange-ready, add an optional CI job with `cadquery-ocp` (without its unrelated visualization stack where packaging permits) that:
 
-| Gap | What it needs | Cost |
-| --- | --- | --- |
-| true cylinders and cones | CYLINDRICAL_SURFACE / CONICAL_SURFACE, CIRCLE edges, TRIMMED_CURVE | one milestone |
-| STEP import | an AP214 reader for the subset above, then the same b-rep | one milestone |
-| assemblies as STEP structure | one PRODUCT per part, NEXT_ASSEMBLY_USAGE_OCCURRENCE, shared context | half a milestone |
-| colours and layers | STYLED_ITEM, PRESENTATION_STYLE_ASSIGNMENT | small |
-| NURBS surfaces | B_SPLINE_SURFACE, rational weights, knot vectors | out of scope for a stdlib project |
-| boolean robustness | tighter tolerance, coplanar face merging before split | ongoing |
+1. Imports every exported `.step` with `STEPControl_Reader`.
+2. Runs `BRepCheck_Analyzer` on resulting shapes and requires valid solids where solids are intended.
+3. Compares volume, bounding box, face count and analytic surface types against expected values within explicit tolerances.
+4. Tests `import-step` on STEP fixtures produced by OpenCascade/FreeCAD — not only files from `write_step` — and records unsupported entity types honestly.
+5. Runs import checks in the customer's target CAD software (for example FreeCAD, SolidWorks, Creo, NX or Onshape as relevant) on a representative acceptance corpus.
 
-`union` is still a mesh merge. Use `boolean` with `op: subtract` when parts
-overlap; use `union` only when they do not.
-
+Do not mark that gate complete merely because `check_step` returns `ok: true`.

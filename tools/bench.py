@@ -24,8 +24,8 @@ import time
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agentcad import brep, csg, geom
-from agentcad.exporters import step as step_writer
+from k1cad import brep, csg, geom
+from k1cad.exporters import step as step_writer
 
 
 def plate(nx, ny, sx=200.0, sy=120.0, radius=4.0, sectors=24):
@@ -94,7 +94,7 @@ def run(nx, ny, sectors, tools, repeat):
         "volume": round(cut_mesh.signed_volume(), 3)})
 
     def write():
-        out = os.path.join(tempfile.gettempdir(), "agentcad-bench-%d.step" % os.getpid())
+        out = os.path.join(tempfile.gettempdir(), "k1cad-bench-%d.step" % os.getpid())
         info = step_writer.write_step(out, face, name="bench", version="bench")
         size = os.path.getsize(out)
         os.remove(out)

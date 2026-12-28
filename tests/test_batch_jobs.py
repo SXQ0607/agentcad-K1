@@ -21,7 +21,7 @@ class TestBatchJobs(unittest.TestCase):
             shutil.copy(os.path.join(EXAMPLES, "sizes.csv"), table)
             out_dir = os.path.join(tmp, "out")
             proc = subprocess.run(
-                [sys.executable, "-m", "agentcad.cli", "batch", template, table,
+                [sys.executable, "-m", "k1cad.cli", "batch", template, table,
                  "-o", out_dir, "--jobs", "2"],
                 cwd=ROOT, capture_output=True, text=True, timeout=300)
             self.assertEqual(proc.returncode, 0, proc.stdout + proc.stderr)

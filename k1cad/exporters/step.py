@@ -193,8 +193,8 @@ def write_step(path, brep, name="", author="", organisation="", version="", time
     header = "\n".join([
         "ISO-10303-21;",
         "HEADER;",
-        "FILE_DESCRIPTION(('agentcad polyhedral b-rep'),'2;1');",
-        "FILE_NAME('%s','%s',('%s'),('%s'),'agentcad %s','agentcad','');"
+        "FILE_DESCRIPTION(('K1CAD polyhedral b-rep'),'2;1');",
+        "FILE_NAME('%s','%s',('%s'),('%s'),'k1cad %s','k1cad','');"
         % (_text(label), timestamp, _text(author), _text(organisation), _text(version)),
         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
         "ENDSEC;",
@@ -368,8 +368,8 @@ def write_step_analytic(path, brep, name="", author="", organisation="",
     header = "\n".join([
         "ISO-10303-21;",
         "HEADER;",
-        "FILE_DESCRIPTION(('agentcad analytic b-rep'),'2;1');",
-        "FILE_NAME('%s','%s',('%s'),('%s'),'agentcad %s','agentcad','');"
+        "FILE_DESCRIPTION(('K1CAD analytic b-rep'),'2;1');",
+        "FILE_NAME('%s','%s',('%s'),('%s'),'k1cad %s','k1cad','');"
         % (_text(label), timestamp, _text(author), _text(organisation), _text(version)),
         "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
         "ENDSEC;",

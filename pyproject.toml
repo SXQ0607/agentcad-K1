@@ -3,14 +3,14 @@ requires = ["setuptools>=61"]
 build-backend = "setuptools.build_meta"
 
 [project]
-name = "agentcad-ai"
-version = "0.12.0"
-description = "AI-native engineering toolkit: declarative 3D modelling, electrical schematics and 2D drafting, exposed over MCP and a non-interactive CLI."
+name = "k1cad"
+version = "0.13.0"
+description = "Agent-oriented declarative engineering toolkit for 3D meshes, electrical schematics and 2D drafting."
 readme = "README.md"
-requires-python = ">=3.9"
+requires-python = ">=3.11"
 license = { text = "MIT" }
 authors = [{ name = "SXQ0607" }]
-keywords = ["ai", "agent", "mcp", "cad", "3d", "ecad", "eplan", "stl", "dxf", "headless"]
+keywords = ["ai", "agent", "mcp", "cad", "3d", "ecad", "stl", "dxf", "headless"]
 classifiers = [
   "Programming Language :: Python :: 3",
   "License :: OSI Approved :: MIT License",
@@ -19,10 +19,13 @@ classifiers = [
 ]
 
 [project.scripts]
-agentcad = "agentcad.cli:main"
+k1cad = "k1cad.cli:main"
 
 [project.urls]
 Homepage = "https://github.com/SXQ0607/agentcad-K1"
 
 [tool.setuptools.packages.find]
-include = ["agentcad*"]
+include = ["k1cad*"]
+
+[tool.setuptools.package-data]
+k1cad = ["skill/SKILL.md"]

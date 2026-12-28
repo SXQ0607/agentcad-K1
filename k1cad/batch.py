@@ -3,7 +3,7 @@
 A variant is a pure function of the template text and one row of the parameter
 table, so the rows can be built in separate processes. `jobs=0` uses every core.
 
-    agentcad batch bracket.tpl.json sizes.csv -o out/sizes --jobs 0
+    k1cad batch bracket.tpl.json sizes.csv -o out/sizes --jobs 0
 """
 
 from __future__ import annotations

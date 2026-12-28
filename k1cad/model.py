@@ -156,8 +156,9 @@ SPECS = {
             "optional": {"kind": "linear | aligned | diameter | radius | angular (default linear)",
                          "a": "[x,y] (linear, aligned)", "b": "[x,y] (linear, aligned)",
                          "target": "circle or arc id (diameter, radius)",
-                         "center": "[x,y] (angular)",
-                         "offset": "number", "text": "string override",
+                         "center": "[x,y] (angular)", "radius": "number (angular)",
+                         "start": "degrees (angular)", "end": "degrees (angular)",
+                         "angle": "degrees (diameter/radius)", "offset": "number", "text": "string override",
                          "tol": "string or [upper, lower]", "layer": "layer id"},
         },
         "spline": {
@@ -204,8 +205,9 @@ SPECS = {
 class Document:
     """Validated wrapper around the raw JSON dictionary."""
 
-    def __init__(self, raw):
+    def __init__(self, raw, strict=False):
         self.raw = raw if isinstance(raw, dict) else {}
+        self.strict = bool(strict)
         self.report = Report()
         self.kind = None
         self.units = "mm"
@@ -319,11 +321,11 @@ class Document:
             self.objects.append(obj)
 
     def check_unknown_fields(self, specs):
-        """Flag fields that look like a typo of a documented one.
+        """Report every undocumented object field, without silently dropping any.
 
-        A misspelt optional field is the quiet failure mode: it is ignored, the
-        default applies, and a truncated cone silently becomes a sharp one. A
-        warning that names the intended field turns that into a fixable message.
+        Non-strict mode keeps the legacy warning behaviour. Strict mode turns
+        all unknown fields into errors so a misspelt parameter cannot silently
+        change the geometry while the build still reports success.
         """
         found = 0
         for obj in self.objects:
@@ -336,13 +338,16 @@ class Document:
                 if key in known:
                     continue
                 close = difflib.get_close_matches(key, sorted(known), n=1, cutoff=0.75)
-                if not close:
-                    continue
-                self.report.warn(
-                    "OBJ.FIELD_UNKNOWN",
-                    "%s.%s is not a documented field; did you mean %s?"
-                    % (obj.get("id"), key, close[0]),
-                    obj=obj.get("id"), field=key, data={"known": close[0]})
+                data = {}
+                if close:
+                    data["known"] = close[0]
+                    message = "%s.%s is not documented; did you mean %s?" % (
+                        obj.get("id"), key, close[0])
+                else:
+                    message = "%s.%s is not a documented field" % (obj.get("id"), key)
+                emit = self.report.error if self.strict else self.report.warn
+                emit("OBJ.FIELD_UNKNOWN", message,
+                     obj=obj.get("id"), field=key, data=data or None)
                 found += 1
         return found
 
@@ -417,13 +422,86 @@ class Document:
         return [o for o in self.objects if o.get("id") not in used]
 
 
-def loads(text):
-    return Document(json.loads(text))
+def loads(text, strict=False):
+    return Document(json.loads(text), strict=strict)
 
 
-def load(path):
+def load(path, strict=False):
     with open(path, "r", encoding="utf-8") as fh:
-        return Document(json.load(fh))
+        return Document(json.load(fh), strict=strict)
+
+
+def document_schema(strict=False):
+    """Build JSON Schema 2020-12 from the same SPECS used by the validator.
+
+    ``kind`` selects the allowed object variants. When ``strict`` is true,
+    undocumented fields are rejected just like ``Document(..., strict=True)``.
+    """
+    defs = {}
+    for kind, types in SPECS.items():
+        variants = []
+        for name, spec in types.items():
+            if kind == "draft" and name == "dim":
+                choices = [
+                    (["linear", "aligned"], ["a", "b"]),
+                    (["diameter", "radius"], ["target"]),
+                    (["angular"], ["center"]),
+                ]
+            else:
+                choices = [(None, list(spec.get("required") or []))]
+            for kinds_for_choice, required in choices:
+                properties = {"id": {"type": "string"}, "type": {"const": name}}
+                for key, note in (spec.get("optional") or {}).items():
+                    properties[key] = {"description": note}
+                for key in required:
+                    properties.setdefault(key, {})
+                req = ["id", "type"] + list(required)
+                if kinds_for_choice:
+                    properties["kind"] = {"enum": kinds_for_choice}
+                    if kinds_for_choice == ["diameter", "radius"] or kinds_for_choice == ["angular"]:
+                        req.append("kind")
+                required_keys = list(dict.fromkeys(req))
+                variants.append({
+                    "type": "object",
+                    "required": required_keys,
+                    "properties": properties,
+                    "additionalProperties": not strict,
+                })
+        defs[kind] = {"oneOf": variants}
+
+    root_properties = {
+        "schema": {"const": SCHEMA},
+        "kind": {"enum": list(KINDS)},
+        "name": {"type": "string"},
+        "units": {"enum": sorted(FACTORS)},
+        "objects": {"type": "array"},
+        "layers": {"type": "array"},
+        "blocks": {"type": "object"},
+        "meta": {"type": "object"},
+    }
+    branches = []
+    for kind in KINDS:
+        props = dict(root_properties)
+        props["kind"] = {"const": kind}
+        props["objects"] = {
+            "type": "array",
+            "items": {"$ref": "#/$defs/" + kind},
+        }
+        branches.append({
+            "type": "object",
+            "required": ["schema", "kind", "objects"],
+            "properties": props,
+            "additionalProperties": not strict,
+        })
+    return {
+        "schema": SCHEMA,
+        "json_schema": {
+            "$schema": "https://json-schema.org/draft/2020-12/schema",
+            "title": "K1CAD document",
+            "oneOf": branches,
+            "$defs": defs,
+        },
+    }
 
 
 def describe():
@@ -431,6 +509,7 @@ def describe():
     from .diagnostics import CODES
     return {
         "schema": SCHEMA,
+        "product": "k1cad",
         "kinds": {k: SPECS[k] for k in KINDS},
         "reference_rules": {
             "solid": {
@@ -442,13 +521,19 @@ def describe():
         },
         "units": sorted(FACTORS),
         "outputs": {
-            "solid": ["stl", "obj", "manifest.json"],
+            "solid": ["stl", "obj", "step"],
             "ecad": ["svg", "netlist.json", "bom.csv", "connections.csv"],
             "draft": ["dxf", "svg", "bounds.json"],
         },
         "codes": CODES,
-        "cli": ["agentcad describe", "agentcad validate FILE", "agentcad build FILE -o DIR",
-                "agentcad info FILE", "agentcad views FILE -o DIR", "agentcad batch TEMPLATE CSV -o DIR",
-                "agentcad inspect FILE -o DIR", "agentcad import-dxf FILE -o JSON",
-                "agentcad mcp"],
+        "strict": "Document(raw, strict=True) or --strict on validate/build rejects unknown fields",
+        "delivery_ready": "ok is true and there are no warnings; external spec and kernel checks are still required",
+        "cli": [
+            "k1cad describe", "k1cad schema", "k1cad validate FILE [--strict]",
+            "k1cad build FILE -o DIR [--strict]", "k1cad info FILE",
+            "k1cad views FILE -o DIR", "k1cad batch TEMPLATE CSV -o DIR [--jobs N]",
+            "k1cad inspect FILE -o DIR", "k1cad import-dxf FILE -o JSON [--build]",
+            "k1cad import-step FILE [-o JSON] [--mesh STL]", "k1cad step FILE -o DIR",
+            "k1cad mcp",
+        ],
     }

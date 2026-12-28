@@ -1,131 +1,63 @@
 # AGENTS.md
 
-Instructions for an autonomous agent driving agentcad. Read this instead of the
-CLI help text; it is written for a machine that cannot ask follow-up questions.
+Operating instructions for an AI agent using **K1CAD** (`k1cad`). Read this for machine-facing behaviour; it is not a promise that a file is production-certified.
 
-## 1. Discover before you write
+## 1. Discover and constrain before writing
 
-Call the `agentcad_describe` tool (or `agentcad describe`). It returns every
-kind, object type, required field, unit name, output format and error code with
-a one-line meaning. Do not invent field names: an unknown field is ignored, but
-an unknown type fails with `OBJ.TYPE_UNKNOWN`.
+1. Call MCP `k1cad_describe` or CLI `k1cad describe`. Do not guess fields.
+2. Use `k1cad_schema` / `k1cad schema` when the client supports JSON Schema validation.
+3. Keep `"schema": "agentcad/1"` in documents. This string is intentionally unchanged for compatibility even though the software package is now `k1cad`.
+4. Use `strict: true` on MCP document tools, or `k1cad validate FILE --strict` and `k1cad build FILE --strict` for new work. In strict mode, **every undocumented object field is an error**. In non-strict mode unknown fields produce warnings and are still ignored by builders, which can change the intended shape.
 
-## 2. Validate before you build
+## 2. Understand `ok` and `delivery_ready`
 
-`agentcad_validate` is cheap and never writes files. Run it after every edit.
-The response is stable JSON:
+- `ok === true` means `errors` is empty. It does **not** mean the dimensions match the user's design.
+- `delivery_ready === true` means `ok` is true **and** `warnings` is empty.
+- Do not build after validation errors. In default non-strict mode warnings do not stop `build`, so an automated delivery loop must check `delivery_ready`, not only `ok`.
+- Even `delivery_ready: true` requires checking customer specifications and downstream CAD acceptance before manufacturing.
 
-- `ok`: boolean, true when `errors` is empty
-- `errors[]`: `code`, `message`, optional `object`, `field`, `hint`, `data`
-- `warnings[]`: same shape, does not block a build
+Read `code`, `field`, `hint` and `data`. Do not retry an unchanged invalid document.
 
-Fix errors by reading `code` and `hint`. Do not retry the same document
-unchanged; nothing about validation is flaky.
+## 3. Build and verify artifacts
 
-## 3. Build once the diagnostics are clean
+`k1cad_build` returns written `files` (relative path, format, byte size, SHA-256) and `stats`.
 
-`agentcad_build` returns the written files with byte sizes and sha256, plus
-per-part mesh statistics (triangles, volume, watertight, bounding box). Check:
+- Verify every expected file is listed and exists when operating locally.
+- For solids, inspect each part's `mesh` (`triangles`, `volume`, `watertight`, `bbox`). Topological `watertight` is not proof that overlapping `union` shells form one valid manufacturing solid.
+- Default output directories use safe file names. `out_dir` is optional for MCP builders. Only write inside the caller-approved output directory; MCP `out_dir` itself is a filesystem path and must be trusted/sandboxed by the host.
+- Keep `ok` and `delivery_ready` in reports to the user. Do not describe warnings-only output as clean.
 
-- `ok === true`
-- every expected file is present in `files`
-- for solids: `watertight === true` unless overlapping shells were intended
+## 4. Geometry patterns that avoid fragile state
 
-## 4. Patterns that work
+- Objects form a flat graph with stable `id` references. Cycles are rejected by `OBJ.CYCLE`.
+- Prefer `extrude` with a closed polygon profile for plates. Holes are polygonal profiles; circle holes need enough segments or boolean tools.
+- `transform` uses named `target` and can translate/rotate/scale. `union` only merges meshes; use `boolean` with `op: "subtract"` for cuts.
+- `pattern` uses `target`, `mode` (`linear`/`circular`) and `count`. Nested patterns are refused.
+- `round` currently provides `chamfer` for convex planar edges, not fillet. Read `ROUND.*` warnings; a successful build may still have skipped concave or too-short edges.
 
-Append, do not rewrite. To add a hole, append a new object and reference it;
-do not regenerate the whole document.
+## 5. Use the current STEP paths correctly
 
-Prefer `extrude` with a `profile` over stacking boxes when the part is a plate.
-Holes are polygons: approximate circles with 24-32 points, or reuse
-`examples/generate.py`.
+- `k1cad_step` (CLI `k1cad step`) exports AP214 STEP for solids. Cylinder/cone primitives and their pure translations without non-default `scale` can use analytic `CYLINDRICAL_SURFACE` / `CONICAL_SURFACE`; other shapes use planar facets.
+- Non-default `scale`, rotations and mirrors fall back to polyhedral STEP rather than pretending an analytic primitive remains valid.
+- `build --formats ...step` uses the standard polyhedral builder path. Read `parts[i].surface` in `k1cad_step` reports before claiming a round surface.
+- `import-step` (`k1cad_import_step`) supports a bounded subset. Read `problems` and `mesh.watertight` when producing STL. It is not a general STEP importer for arbitrary assemblies, B-splines or `TRIMMED_CURVE` files.
 
-Use `transform` to place a reusable part, and `union` to fuse. Keep the leaf
-object untouched so a second placement can reuse it.
+## 6. Draft and electrical limits
 
-For ecad, write `device` objects first, then `wire` objects. Endpoint syntax is
-`deviceId.pinId` and must match a declared pin exactly.
+- `draft` writes DXF R12 ASCII. `dim` entities become lines and text, not native CAD `DIMENSION` objects; `insert` expands block geometry.
+- Non-ASCII text in DXF produces `DRAFT.NON_ASCII_TEXT` and is replaced by `?` in the ASCII file. Use SVG for Unicode preview or ASCII labels for DXF delivery. Do not call such a DXF `delivery_ready`.
+- `import-dxf` supports the documented LINE/CIRCLE/ARC/TEXT/POLYLINE/LWPOLYLINE subset and reports `IMPORT.UNSUPPORTED` for skipped entities. Check `files` and warnings after round-trip.
+- For `ecad`, declare `device` / `terminal` and `pins` first, then `wire` endpoints `deviceId.pinId`. `PIN_SHORTED` means explicit net names conflict; do not guess a winner. Pin metadata supplied by the document is not verified against a manufacturer datasheet.
 
-For draft, declare `layers` at document level before referencing them.
+## 7. Batch, views and inspection
 
-## 5. Errors that mean "ask a human"
+- `k1cad_views` projects solids to first-angle front/top/side DXF/SVG. It is not a complete hidden-line-removed production drawing package.
+- `k1cad_batch` takes `template` and `table` paths, plus optional `out_dir`, `limit` and `jobs`. Numeric `{{param}}` placeholders must remain unquoted in template JSON. `jobs` > 1 uses separate worker processes.
+- `inspect` / `k1cad_inspect` is only approximate mesh analysis: `2V/S` is equivalent thickness, triangle minimum edge is not physical feature size, and interference is bounding-box only.
 
-- `SOLID.NOT_WATERTIGHT` together with a lower volume than expected: the profile
-  probably self-intersects.
-- `SOLID.TRIANGULATE_FAILED`: the polygon is too gnarly for ear clipping.
-  Simplify the outline or split it into two objects.
-- `ECAD.PIN_SHORTED`: the wiring intent is genuinely ambiguous; do not guess
-  which net name wins.
+## 8. Do not overclaim
 
-## 6. Do not
-
-- Do not shell out to Blender, Eplan or AutoCAD.
-- Do not write files outside `out_dir`.
-- Do not treat warnings as errors, but do report them to the user.
-
-## 7. Repeat, do not duplicate
-
-- Need a drawing: `agentcad views FILE -o DIR` (solid only, first-angle three views).
-- Need copies: emit one `pattern` object, never N hand-copied objects. Linear is
-  `axis` + `step`, circular is `center` + optional `start`/`sweep`.
-- Need many specs: `agentcad batch template.json table.csv` with `{{param}}`
-  placeholders. Numeric placeholders stay unquoted, or the substituted JSON
-  becomes a string and fails with `OBJ.FIELD_TYPE`.
-
-## 8. Annotate, inspect, import
-
-- Dimensions: `kind` is linear | aligned | diameter | radius | angular.
-  Diameter and radius reference a circle by `target`; tolerances go in `tol`.
-- Before calling a part printable, run `agentcad inspect FILE -o DIR` and read
-  `INSPECT.THIN_WALL` / `INSPECT.SMALL_FEATURE` / `INSPECT.OVERHANG`.
-- To modify an existing drawing, run `agentcad import-dxf old.dxf -o old.json`,
-  edit the JSON, then build. Do not redraw from screenshots.
-- Extra solids: `sphere`, `torus`, `prism`, `cone`. Electrical terminals are
-  `terminal` objects; wires accept a `tag` for the wire number.
-
-## 9. Cut, then export
-
-- A hole is a boolean, not a union:
-  `{"type":"boolean","op":"subtract","parts":["plate","tool"]}`.
-  `union` merges meshes and keeps the shared volume; only `boolean` removes it.
-- `parts` resolve left to right, so plate minus bore minus slot is one object.
-- A boolean result can be cut again, placed with `transform`, or fused into a
-  larger `union`.
-- STEP: `agentcad step FILE -o DIR` writes one `.step` per root;
-  `build --formats stl,obj,step` does it inside a normal build.
-- STEP surfaces are planar facets. A 48-segment cylinder stays 48 faces, not a
-  CYLINDRICAL_SURFACE. Say that when passing the file to a machinist.
-- `STEP.NOT_CLOSED` means the shell could not be stitched: look for a tool that
-  is tangent to, or coincident with, a face of the target.
-
-## 10. Exact surfaces, and what is still a plan
-
-- `agentcad step FILE -o DIR --surface auto|analytic|faceted`. `auto` writes
-  cylinder and cone primitives as CYLINDRICAL_SURFACE / CONICAL_SURFACE with
-  CIRCLE edges; everything else, booleans included, stays planar facets.
-- Read `parts[i].surface` before telling anyone the file has a round hole. A
-  `polyhedral` part is faceted even if it looks round.
-- STEP import, assemblies and fillets are design documents only
-  (`docs/STEP-IMPORT.md`, `docs/ROUNDING.md`). Do not promise them as features.
-
-## 11. Reading STEP back
-
-- `agentcad import-step FILE` prints counts and problems. Read `problems`
-  before trusting `ok`: a shell that is not closed still returns faces.
-- `-o out.json` only succeeds for a single cylinder or cone. A faceted part is
-  reported, never converted into a primitive that was not there.
-- The reader is a self-check for this project's own writer first, a general CAD
-  importer second. TRIMMED_CURVE arcs, B-splines and assemblies are not read yet.
-- Round trip worth running after any writer change: write -> import-step ->
-  compare `counts.surfaces` and `counts.faces` with the original.
-
-## 12. Chamfers and imported meshes
-
-- `import-step FILE --mesh out.stl` triangulates what was read. Check
-  `watertight` in the report before handing the STL downstream.
-- A chamfer is `{"type":"round","target":"block","distance":5}`: all convex edges,
-  one subtract. `mode: fillet` is refused on purpose - stage B is not written.
-- Read the warnings: `ROUND.EDGE_NOT_CONVEX` (concave edge skipped) and
-  `ROUND.EDGE_TOO_SHORT` (edge shorter than the bevel needs) mean the part is
-  not fully chamfered even though the build succeeded.
-
+- Do not describe K1CAD as a verified replacement for SolidWorks, EPLAN, AutoCAD, CAM or FEM.
+- Do not call STEP or DXF "manufacturing-ready" solely from `ok`.
+- Independent OpenCascade/commercial-kernel acceptance is not currently part of CI; report that boundary when the task requires machining or safety-related release.
+- Never emit arbitrary shell commands just because `describe` is running. All normal model operations are available through the structured CLI/MCP jobs.

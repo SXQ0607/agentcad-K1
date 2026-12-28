@@ -73,6 +73,7 @@ CODES = {
     "DRAFT.LAYER_UNKNOWN": "object references an undeclared layer",
     "DRAFT.GEOM_DEGENERATE": "zero-length line or non-positive radius",
     "DRAFT.TEXT_EMPTY": "text content is empty",
+    "DRAFT.NON_ASCII_TEXT": "DXF R12 ASCII writer cannot preserve non-ASCII text",
     "EXPORT.FORMAT_UNKNOWN": "unknown export format",
     "IO.NOT_FOUND": "input file does not exist",
     "IO.BAD_JSON": "input file is not valid JSON",
@@ -124,9 +125,19 @@ class Report:
     def ok(self):
         return not self.errors
 
+    @property
+    def delivery_ready(self):
+        """True only when there are no errors and no warnings.
+
+        This is a conservative gate for automation. It still does not replace
+        design-intent checks or validation in a downstream CAD kernel.
+        """
+        return self.ok and not self.warnings
+
     def to_dict(self, include_files=True):
         out = {
             "ok": self.ok,
+            "delivery_ready": self.delivery_ready,
             "errors": self.errors,
             "warnings": self.warnings,
             "stats": self.stats,

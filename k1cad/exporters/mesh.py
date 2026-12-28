@@ -16,7 +16,7 @@ def _facet_normal(mesh, tri):
     return v_normalize(v_cross(v_sub(b, a), v_sub(c, a)))
 
 
-def write_stl_binary(path, mesh, name="agentcad"):
+def write_stl_binary(path, mesh, name="k1cad"):
     """Write a binary STL. Returns the number of triangles written."""
     with open(path, "wb") as fh:
         header = (name.encode("ascii", "replace") + b"" + b" " * 80)[:80]
@@ -32,9 +32,9 @@ def write_stl_binary(path, mesh, name="agentcad"):
     return len(mesh.tris)
 
 
-def write_obj(path, mesh, name="agentcad"):
+def write_obj(path, mesh, name="k1cad"):
     """Write a Wavefront OBJ with normals. Returns (verts, faces)."""
-    lines = ["# agentcad export", "o " + name]
+    lines = ["# K1CAD export", "o " + name]
     for v in mesh.verts:
         lines.append("v %.6f %.6f %.6f" % (v[0], v[1], v[2]))
     for tri in mesh.tris:

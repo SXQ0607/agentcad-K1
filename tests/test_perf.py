@@ -12,7 +12,7 @@ import math
 import time
 import unittest
 
-from agentcad import brep, csg, geom
+from k1cad import brep, csg, geom
 
 
 def plate_with_holes(nx, ny, radius=4.0, sectors=24, sx=200.0, sy=120.0, height=10.0):

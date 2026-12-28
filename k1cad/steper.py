@@ -37,7 +37,12 @@ def _analytic(doc, oid, scale):
     if kind == "transform":
         target = obj.get("target")
         base = doc.get(target) if target else None
-        if base is None or obj.get("rotate") or obj.get("mirror"):
+        scale_vec = obj.get("scale")
+        non_default_scale = scale_vec is not None and [
+            float(v) for v in scale_vec
+        ] != [1.0, 1.0, 1.0]
+        if (base is None or obj.get("rotate") or obj.get("mirror")
+                or non_default_scale):
             return None
         offset = obj.get("translate") or [0.0, 0.0, 0.0]
         obj = base
@@ -66,7 +71,9 @@ def _analytic(doc, oid, scale):
     return brep
 
 
-def build(doc, out_dir, part=None, surface="auto"):
+def build(doc, out_dir=None, part=None, surface="auto"):
+    if out_dir is None:
+        out_dir = os.path.join("out", safe_name(doc.name or "step"))
     if surface not in SURFACES:
         doc.report.error("STEP.SURFACE_UNKNOWN",
                          "surface must be one of %s" % ", ".join(SURFACES),

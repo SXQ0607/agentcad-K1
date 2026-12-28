@@ -14,11 +14,21 @@ import sys
 
 from . import __version__
 from .build import build as build_document, validate as validate_document
-from .model import Document, load, describe as describe_api
+from .build_util import safe_name
+from .model import Document, load, describe as describe_api, document_schema
 
 EXIT_OK = 0
 EXIT_FAIL = 1
 EXIT_USAGE = 2
+
+
+class _UsageError(Exception):
+    pass
+
+
+class _JsonArgumentParser(argparse.ArgumentParser):
+    def error(self, message):
+        raise _UsageError(message)
 
 
 def _emit(payload):
@@ -27,9 +37,9 @@ def _emit(payload):
     sys.stdout.flush()
 
 
-def _load(path):
+def _load(path, strict=False):
     try:
-        return load(path)
+        return load(path, strict=strict)
     except FileNotFoundError:
         _emit({"ok": False, "errors": [{"code": "IO.NOT_FOUND",
                                         "message": "file not found: %s" % path}],
@@ -49,47 +59,12 @@ def cmd_describe(args):
 
 
 def cmd_schema(args):
-    from .model import KINDS, SCHEMA, SPECS
-    defs = {}
-    for kind, types in SPECS.items():
-        variants = []
-        for name, spec in types.items():
-            properties = {"id": {"type": "string"}, "type": {"const": name}}
-            for key in spec.get("required") or []:
-                properties[key] = {}
-            for key, note in (spec.get("optional") or {}).items():
-                properties[key] = {"description": note}
-            variants.append({"type": "object",
-                             "required": ["id", "type"] + list(spec.get("required") or []),
-                             "properties": properties,
-                             "additionalProperties": True})
-        defs[kind] = {"oneOf": variants}
-    payload = {
-        "schema": SCHEMA,
-        "json_schema": {
-            "$schema": "https://json-schema.org/draft/2020-12/schema",
-            "title": "agentcad document",
-            "type": "object",
-            "required": ["schema", "kind", "objects"],
-            "properties": {
-                "schema": {"const": SCHEMA},
-                "kind": {"enum": list(KINDS)},
-                "name": {"type": "string"},
-                "units": {"enum": ["mm", "cm", "m", "in"]},
-                "objects": {
-                    "type": "array",
-                    "items": {"oneOf": [{"$ref": "#/$defs/" + k for k in KINDS}]},
-                },
-            },
-            "$defs": defs,
-        },
-    }
-    _emit(payload)
+    _emit(document_schema(strict=bool(getattr(args, "strict", False))))
     return EXIT_OK
 
 
 def cmd_validate(args):
-    doc = _load(args.file)
+    doc = _load(args.file, strict=args.strict)
     if doc is None:
         return EXIT_FAIL
     report = validate_document(doc)
@@ -103,7 +78,7 @@ def cmd_validate(args):
 
 
 def cmd_build(args):
-    doc = _load(args.file)
+    doc = _load(args.file, strict=args.strict)
     if doc is None:
         return EXIT_FAIL
     formats = tuple(f.strip() for f in args.formats.split(",") if f.strip()) if args.formats else None
@@ -141,7 +116,7 @@ def cmd_views(args):
     if doc is None:
         return EXIT_FAIL
     from .views import build as build_views
-    out_dir = args.out or os.path.join("out", (doc.name or "views") + "_views")
+    out_dir = args.out or os.path.join("out", safe_name(doc.name or "views") + "_views")
     report = build_views(doc, out_dir=out_dir, part=args.part)
     payload = report.to_dict()
     payload["kind"] = "views"
@@ -168,7 +143,7 @@ def cmd_inspect(args):
     if doc is None:
         return EXIT_FAIL
     from .inspect import build as build_inspect
-    out_dir = args.out or os.path.join("out", (doc.name or "inspect") + "_inspect")
+    out_dir = args.out or os.path.join("out", safe_name(doc.name or "inspect") + "_inspect")
     report = build_inspect(doc, out_dir=out_dir, part=args.part)
     payload = report.to_dict()
     payload["kind"] = "inspect"
@@ -183,7 +158,7 @@ def cmd_step(args):
     if doc is None:
         return EXIT_FAIL
     from .steper import build as build_step
-    out_dir = args.out or os.path.join("out", (doc.name or "step") + "_step")
+    out_dir = args.out or os.path.join("out", safe_name(doc.name or "step") + "_step")
     report = build_step(doc, out_dir=out_dir, part=args.part, surface=args.surface)
     payload = report.to_dict()
     payload["kind"] = "step"
@@ -251,12 +226,25 @@ def cmd_import_dxf(args):
         from .build import build as build_document
         from .model import Document
         doc = Document(imported)
-        built = build_document(doc, out_dir=os.path.join("out", doc.name))
+        built = build_document(doc, out_dir=os.path.join("out", safe_name(doc.name)))
         payload["build"] = built.to_dict()
         if not built.ok:
             payload["ok"] = False
     _emit(payload)
     return EXIT_OK if payload.get("ok") else EXIT_FAIL
+
+
+def cmd_skill(args):
+    from .skill_tool import install_skill
+    try:
+        result = install_skill(args.dir, force=args.force)
+    except FileExistsError as exc:
+        _emit({"ok": False, "delivery_ready": False,
+               "error": {"code": "SKILL.EXISTS", "message": str(exc)}})
+        return EXIT_FAIL
+    result.update({"ok": True, "delivery_ready": True})
+    _emit(result)
+    return EXIT_OK
 
 
 def cmd_mcp(args):
@@ -266,27 +254,30 @@ def cmd_mcp(args):
 
 
 def build_parser():
-    parser = argparse.ArgumentParser(
-        prog="agentcad",
-        description="AI-native engineering toolkit: declarative 3D / electrical / 2D CAD "
-                    "with structured diagnostics and an MCP interface.")
-    parser.add_argument("--version", action="version", version="agentcad %s" % __version__)
+    parser = _JsonArgumentParser(
+        prog="k1cad",
+        description="Declarative 3D / electrical / 2D engineering toolkit with "
+                    "structured diagnostics and an MCP interface.")
+    parser.add_argument("--version", action="version", version="k1cad %s" % __version__)
     sub = parser.add_subparsers(dest="command")
 
     p = sub.add_parser("describe", help="print the machine readable capability listing")
     p.set_defaults(func=cmd_describe)
 
     p = sub.add_parser("schema", help="print one JSON Schema covering the document format")
+    p.add_argument("--strict", action="store_true", help="disallow unknown fields")
     p.set_defaults(func=cmd_schema)
 
     p = sub.add_parser("validate", help="validate a document and print diagnostics as JSON")
     p.add_argument("file")
+    p.add_argument("--strict", action="store_true", help="reject all unknown object fields")
     p.set_defaults(func=cmd_validate)
 
     p = sub.add_parser("build", help="validate and export files")
     p.add_argument("file")
-    p.add_argument("-o", "--out", default=None, help="output directory (default out/<name>)")
+    p.add_argument("-o", "--out", default=None, help="output directory (default out/<safe name>)")
     p.add_argument("--formats", default=None, help="comma separated, e.g. stl,obj")
+    p.add_argument("--strict", action="store_true", help="reject all unknown object fields")
     p.set_defaults(func=cmd_build)
 
     p = sub.add_parser("info", help="summarise a document")
@@ -321,7 +312,7 @@ def build_parser():
                    help="triangulate the b-rep and write an STL")
     p.set_defaults(func=cmd_import_step)
 
-    p = sub.add_parser("import-dxf", help="read a DXF into an agentcad draft document")
+    p = sub.add_parser("import-dxf", help="read a DXF into a draft document")
     p.add_argument("file")
     p.add_argument("-o", "--out", default=None, help="output json path")
     p.add_argument("--build", action="store_true", help="also build the imported document")
@@ -335,6 +326,11 @@ def build_parser():
                    help="auto: exact surfaces for cylinders and cones, facets otherwise")
     p.set_defaults(func=cmd_step)
 
+    p = sub.add_parser("skill", help="install the bundled agent SKILL.md into a skills directory")
+    p.add_argument("--dir", default="skills", help="skills root directory (default ./skills)")
+    p.add_argument("--force", action="store_true", help="replace different existing content")
+    p.set_defaults(func=cmd_skill)
+
     p = sub.add_parser("mcp", help="run the MCP server on stdio")
     p.set_defaults(func=cmd_mcp)
 
@@ -343,9 +339,15 @@ def build_parser():
 
 def main(argv=None):
     parser = build_parser()
-    args = parser.parse_args(argv)
+    try:
+        args = parser.parse_args(argv)
+    except _UsageError as error:
+        _emit({"ok": False, "delivery_ready": False, "kind": "usage",
+               "error": {"code": "CLI.USAGE", "message": str(error)}})
+        return EXIT_USAGE
     if not getattr(args, "command", None):
-        parser.print_help()
+        _emit({"ok": False, "delivery_ready": False, "kind": "usage",
+               "error": {"code": "CLI.USAGE", "message": "a subcommand is required"}})
         return EXIT_USAGE
     try:
         return args.func(args)
@@ -354,6 +356,7 @@ def main(argv=None):
     except Exception as error:  # the CLI promises JSON, always
         _emit({
             "ok": False,
+            "delivery_ready": False,
             "kind": "error",
             "error": {"code": "CLI.INTERNAL",
                       "message": "%s: %s" % (type(error).__name__, error)},

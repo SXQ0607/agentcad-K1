@@ -20,7 +20,7 @@ DOCS = os.path.join(ROOT, "docs")
 
 
 def run(args):
-    subprocess.run([sys.executable, "-m", "agentcad.cli"] + args,
+    subprocess.run([sys.executable, "-m", "k1cad.cli"] + args,
                    check=True, capture_output=True, cwd=ROOT)
 
 

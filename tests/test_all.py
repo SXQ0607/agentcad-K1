@@ -12,10 +12,10 @@ import unittest
 
 sys.path.insert(0, os.path.dirname(os.path.dirname(os.path.abspath(__file__))))
 
-from agentcad import geom, model  # noqa: E402
-from agentcad.build import build as do_build, validate as do_validate  # noqa: E402
-from agentcad.model import Document  # noqa: E402
-from agentcad.mcp_server import handle  # noqa: E402
+from k1cad import geom, model  # noqa: E402
+from k1cad.build import build as do_build, validate as do_validate  # noqa: E402
+from k1cad.model import Document  # noqa: E402
+from k1cad.mcp_server import handle  # noqa: E402
 
 EXAMPLES = os.path.join(os.path.dirname(os.path.dirname(os.path.abspath(__file__))), "examples")
 
@@ -202,7 +202,7 @@ class TestDraft(unittest.TestCase):
         canvas drew the box one height too low - device bodies ended up below
         their own pins.
         """
-        from agentcad.exporters.svg import SvgCanvas
+        from k1cad.exporters.svg import SvgCanvas
         canvas = SvgCanvas(0.0, 0.0, 100.0, 50.0, margin=0.0, scale=1.0)
         canvas.rect((10.0, 20.0), 30.0, 10.0)
         markup = canvas.render()
@@ -219,13 +219,11 @@ class TestDraft(unittest.TestCase):
 class TestMcp(unittest.TestCase):
     def test_initialize_and_tools_list(self):
         response = handle({"jsonrpc": "2.0", "id": 1, "method": "initialize", "params": {}})
-        self.assertEqual(response["result"]["serverInfo"]["name"], "agentcad")
+        self.assertEqual(response["result"]["serverInfo"]["name"], "k1cad")
         listed = handle({"jsonrpc": "2.0", "id": 2, "method": "tools/list"})
         names = [t["name"] for t in listed["result"]["tools"]]
-        self.assertEqual(sorted(names), ["agentcad_build", "agentcad_describe",
-                                         "agentcad_import_step", "agentcad_info",
-                                         "agentcad_inspect", "agentcad_step",
-                                         "agentcad_validate", "agentcad_views"])
+        from k1cad.mcp_server import CLI_TO_MCP
+        self.assertEqual(sorted(names), sorted(CLI_TO_MCP.values()))
 
     def test_notification_returns_nothing(self):
         self.assertIsNone(handle({"jsonrpc": "2.0", "method": "notifications/initialized"}))
@@ -235,7 +233,7 @@ class TestMcp(unittest.TestCase):
             doc = json.load(fh)
         with tempfile.TemporaryDirectory() as tmp:
             response = handle({"jsonrpc": "2.0", "id": 3, "method": "tools/call",
-                               "params": {"name": "agentcad_build",
+                               "params": {"name": "k1cad_build",
                                           "arguments": {"document": doc, "out_dir": tmp,
                                                         "formats": ["stl"]}}})
             payload = json.loads(response["result"]["content"][0]["text"])
@@ -304,7 +302,7 @@ class TestPattern(unittest.TestCase):
 
 class TestViews(unittest.TestCase):
     def test_bracket_projects_three_views(self):
-        from agentcad.views import build as build_views
+        from k1cad.views import build as build_views
         doc = doc_of("bracket.solid.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_views(doc, out_dir=tmp)
@@ -320,7 +318,7 @@ class TestViews(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(tmp, "bracket_views_preview.svg")))
 
     def test_views_rejects_draft(self):
-        from agentcad.views import build as build_views
+        from k1cad.views import build as build_views
         doc = doc_of("plate.draft.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_views(doc, out_dir=tmp)
@@ -330,7 +328,7 @@ class TestViews(unittest.TestCase):
 
 class TestBatch(unittest.TestCase):
     def test_two_variants_from_template(self):
-        from agentcad.batch import run as run_batch
+        from k1cad.batch import run as run_batch
         template = ('{"schema": "agentcad/1", "kind": "solid", "name": "{{name}}",'
                     ' "units": "mm", "objects": [{"id": "b", "type": "box",'
                     ' "size": [{{length}}, 20, 4]}]}')
@@ -354,7 +352,7 @@ class TestBatch(unittest.TestCase):
             self.assertEqual(summary["variants"][1]["volume"], 8000.0)
 
     def test_missing_parameter_is_reported(self):
-        from agentcad.batch import run as run_batch
+        from k1cad.batch import run as run_batch
         template = '{"schema": "agentcad/1", "kind": "solid", "objects": [{"id": "b", "type": "box", "size": [{{length}}, 20, 4]}]}'
         table = "name,other\nv1,1\n"
         with tempfile.TemporaryDirectory() as tmp:
@@ -447,7 +445,7 @@ class TestAnnotation(unittest.TestCase):
 
 class TestInspect(unittest.TestCase):
     def test_bracket_report(self):
-        from agentcad.inspect import build as build_inspect
+        from k1cad.inspect import build as build_inspect
         doc = doc_of("bracket.solid.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_inspect(doc, out_dir=tmp)
@@ -459,7 +457,7 @@ class TestInspect(unittest.TestCase):
             self.assertTrue(os.path.exists(os.path.join(tmp, "bracket_inspect.json")))
 
     def test_thin_wall_warning(self):
-        from agentcad.inspect import build as build_inspect
+        from k1cad.inspect import build as build_inspect
         doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "thin",
                         "objects": [{"id": "b", "type": "box", "size": [100, 100, 0.6]}]})
         with tempfile.TemporaryDirectory() as tmp:
@@ -468,7 +466,7 @@ class TestInspect(unittest.TestCase):
             self.assertIn("INSPECT.THIN_WALL", [w["code"] for w in report.warnings])
 
     def test_inspect_rejects_draft(self):
-        from agentcad.inspect import build as build_inspect
+        from k1cad.inspect import build as build_inspect
         doc = doc_of("plate.draft.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_inspect(doc, out_dir=tmp)
@@ -477,7 +475,7 @@ class TestInspect(unittest.TestCase):
 
 class TestImport(unittest.TestCase):
     def test_plate_roundtrip(self):
-        from agentcad.dxf_import import run as run_import
+        from k1cad.dxf_import import run as run_import
         doc = doc_of("plate.draft.json")
         with tempfile.TemporaryDirectory() as tmp:
             do_build(doc, out_dir=tmp)
@@ -493,7 +491,7 @@ class TestImport(unittest.TestCase):
             self.assertTrue(report2.ok, report2.errors)
 
     def test_unsupported_entity_is_a_warning(self):
-        from agentcad.dxf_import import run as run_import
+        from k1cad.dxf_import import run as run_import
         raw = ("0\nSECTION\n2\nENTITIES\n0\nDIMENSION\n8\n0\n"
                "0\nLINE\n8\n0\n10\n0\n20\n0\n11\n10\n21\n0\n0\nENDSEC\n0\nEOF\n")
         with tempfile.TemporaryDirectory() as tmp:
@@ -527,14 +525,14 @@ class TestTerminal(unittest.TestCase):
 
 class TestExtra2D(unittest.TestCase):
     def test_spline_samples_through_points(self):
-        from agentcad.domains.draft_extra import spline_points
+        from k1cad.domains.draft_extra import spline_points
         pts = spline_points([[0, 0], [10, 10], [20, 0]], 8)
         self.assertGreater(len(pts), 10)
         self.assertAlmostEqual(pts[-1][0], 20.0, places=6)
         self.assertAlmostEqual(pts[-1][1], 0.0, places=6)
 
     def test_hatch_fills_inside_polygon(self):
-        from agentcad.domains.draft_extra import hatch_segments
+        from k1cad.domains.draft_extra import hatch_segments
         segs = hatch_segments([[0, 0], [40, 0], [40, 40], [0, 40]], 5.0, 0.0)
         self.assertGreater(len(segs), 5)
         for (p1, p2) in segs:
@@ -543,7 +541,7 @@ class TestExtra2D(unittest.TestCase):
             self.assertLessEqual(max(p1[0], p2[0]), 40.0 + 1e-6)
 
     def test_hatch_skips_the_hole(self):
-        from agentcad.domains.draft_extra import hatch_segments
+        from k1cad.domains.draft_extra import hatch_segments
         outer = [[0, 0], [40, 0], [40, 40], [0, 40]]
         hole = [[15, 15], [25, 15], [25, 25], [15, 25]]
         segs = hatch_segments([outer, hole], 2.0, 0.0)
@@ -593,7 +591,7 @@ class TestExtra2D(unittest.TestCase):
 
 class TestAssemblyInspect(unittest.TestCase):
     def test_overlapping_bounding_boxes_are_reported(self):
-        from agentcad.inspect import build as build_inspect
+        from k1cad.inspect import build as build_inspect
         doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "asm", "objects": [
             {"id": "a", "type": "box", "size": [40, 40, 20]},
             {"id": "b", "type": "box", "size": [40, 40, 20], "center": False}]})
@@ -606,7 +604,7 @@ class TestAssemblyInspect(unittest.TestCase):
             self.assertIn("INSPECT.INTERFERENCE", [w["code"] for w in report.warnings])
 
     def test_single_part_has_no_interference_block(self):
-        from agentcad.inspect import build as build_inspect
+        from k1cad.inspect import build as build_inspect
         doc = doc_of("bracket.solid.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_inspect(doc, out_dir=tmp)
@@ -639,8 +637,8 @@ class TestSheetAndTerminals(unittest.TestCase):
 
 class TestBoolean(unittest.TestCase):
     def test_box_operations_are_exact(self):
-        from agentcad import csg
-        from agentcad import geom
+        from k1cad import csg
+        from k1cad import geom
         a = geom.box(40, 40, 20)
         b = geom.box(40, 40, 20, center=False)
         self.assertAlmostEqual(csg.boolean([a, b], "union").signed_volume(), 60000.0, delta=0.5)
@@ -649,8 +647,8 @@ class TestBoolean(unittest.TestCase):
 
     def test_subtract_matches_intersect_on_turned_solid(self):
         import math
-        from agentcad import csg
-        from agentcad import geom
+        from k1cad import csg
+        from k1cad import geom
         plate = geom.box(60, 40, 10, center=False)
         tool = geom.cylinder(8, 20, 8, z0=-5)
         tool.transform(geom.mat_translate(30, 20, 0))
@@ -672,8 +670,8 @@ class TestBoolean(unittest.TestCase):
 
 class TestBrepAndStep(unittest.TestCase):
     def test_brep_of_box_is_six_faces(self):
-        from agentcad import geom
-        from agentcad.brep import Brep
+        from k1cad import geom
+        from k1cad.brep import Brep
         brep = Brep.from_mesh(geom.box(10, 10, 10))
         stats = brep.stats()
         self.assertEqual(stats["faces"], 6)
@@ -682,9 +680,9 @@ class TestBrepAndStep(unittest.TestCase):
         self.assertEqual(stats["open_rings"], 0)
 
     def test_brep_of_cut_stitches_t_vertices(self):
-        from agentcad import csg
-        from agentcad import geom
-        from agentcad.brep import Brep
+        from k1cad import csg
+        from k1cad import geom
+        from k1cad.brep import Brep
         plate = geom.box(60, 40, 10, center=False)
         tool = geom.cylinder(8, 20, 8, z0=-5)
         tool.transform(geom.mat_translate(30, 20, 0))
@@ -694,9 +692,9 @@ class TestBrepAndStep(unittest.TestCase):
         self.assertTrue(brep.manifold(), brep.stats())
 
     def test_step_file_is_well_formed(self):
-        from agentcad import geom
-        from agentcad.brep import Brep
-        from agentcad.exporters.step import check_step, write_step
+        from k1cad import geom
+        from k1cad.brep import Brep
+        from k1cad.exporters.step import check_step, write_step
         brep = Brep.from_mesh(geom.box(30, 20, 10))
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "box.step")
@@ -713,7 +711,7 @@ class TestBrepAndStep(unittest.TestCase):
             self.assertTrue(text.rstrip().endswith("END-ISO-10303-21;"))
 
     def test_step_command_exports_every_root(self):
-        from agentcad.steper import build as build_step
+        from k1cad.steper import build as build_step
         doc = doc_of("bracket.solid.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_step(doc, out_dir=tmp)
@@ -731,8 +729,8 @@ class TestBrepAndStep(unittest.TestCase):
 
 class TestAnalyticStep(unittest.TestCase):
     def test_cylinder_is_an_exact_surface(self):
-        from agentcad import analytic_brep
-        from agentcad.exporters.step import check_step, write_step_analytic
+        from k1cad import analytic_brep
+        from k1cad.exporters.step import check_step, write_step_analytic
         brep = analytic_brep.cylinder(12, 40)
         stats = analytic_brep.stats(brep)
         self.assertEqual(stats["faces"], 3)
@@ -749,13 +747,13 @@ class TestAnalyticStep(unittest.TestCase):
 
     def test_cone_semi_angle_matches_the_wall(self):
         import math
-        from agentcad import analytic_brep
+        from k1cad import analytic_brep
         brep = analytic_brep.cone(20, 30)
         cone = [f for f in brep["faces"] if f["surface"]["kind"] == "cone"][0]
         self.assertAlmostEqual(cone["surface"]["semi_angle"], math.atan(20 / 30.0), places=9)
 
     def test_step_report_prefers_analytic_for_a_cylinder(self):
-        from agentcad.steper import build as build_step
+        from k1cad.steper import build as build_step
         doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "pin",
                         "units": "mm",
                         "objects": [{"id": "pin", "type": "cylinder",
@@ -768,7 +766,7 @@ class TestAnalyticStep(unittest.TestCase):
             self.assertEqual(part["counts"]["CYLINDRICAL_SURFACE"], 1)
 
     def test_faceted_switch_forces_the_polyhedral_path(self):
-        from agentcad.steper import build as build_step
+        from k1cad.steper import build as build_step
         doc = Document({"schema": "agentcad/1", "kind": "solid", "name": "pin",
                         "units": "mm",
                         "objects": [{"id": "pin", "type": "cylinder",
@@ -781,7 +779,7 @@ class TestAnalyticStep(unittest.TestCase):
             self.assertGreater(part["faces"], 3)
 
     def test_boolean_result_never_takes_the_analytic_path(self):
-        from agentcad.steper import build as build_step
+        from k1cad.steper import build as build_step
         doc = doc_of("boolean.solid.json")
         with tempfile.TemporaryDirectory() as tmp:
             report = build_step(doc, out_dir=tmp)
@@ -793,9 +791,9 @@ class TestAnalyticStep(unittest.TestCase):
 
 class TestStepImport(unittest.TestCase):
     def test_reads_own_analytic_cylinder(self):
-        from agentcad import analytic_brep
-        from agentcad.exporters.step import write_step_analytic
-        from agentcad.step_import import load, to_document
+        from k1cad import analytic_brep
+        from k1cad.exporters.step import write_step_analytic
+        from k1cad.step_import import load, to_document
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "pin.step")
             write_step_analytic(path, analytic_brep.cylinder(12, 40), name="pin")
@@ -814,10 +812,10 @@ class TestStepImport(unittest.TestCase):
             self.assertAlmostEqual(body["z0"], 0.0, places=6)
 
     def test_reads_own_faceted_box_without_inventing_a_primitive(self):
-        from agentcad import geom
-        from agentcad.brep import Brep
-        from agentcad.exporters.step import write_step
-        from agentcad.step_import import load, to_document
+        from k1cad import geom
+        from k1cad.brep import Brep
+        from k1cad.exporters.step import write_step
+        from k1cad.step_import import load, to_document
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "box.step")
             write_step(path, Brep.from_mesh(geom.box(30, 20, 10)), name="box")
@@ -830,9 +828,9 @@ class TestStepImport(unittest.TestCase):
             self.assertIsNone(to_document(model))
 
     def test_reads_cone_and_recovers_the_top_radius(self):
-        from agentcad import analytic_brep
-        from agentcad.exporters.step import write_step_analytic
-        from agentcad.step_import import load, to_document
+        from k1cad import analytic_brep
+        from k1cad.exporters.step import write_step_analytic
+        from k1cad.step_import import load, to_document
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "nozzle.step")
             write_step_analytic(path, analytic_brep.cone(20, 30, 6), name="nozzle")
@@ -846,7 +844,7 @@ class TestStepImport(unittest.TestCase):
             self.assertAlmostEqual(body["height"], 30.0, places=6)
 
     def test_garbage_is_reported_not_crashed(self):
-        from agentcad.step_import import StepModel
+        from k1cad.step_import import StepModel
         model = StepModel("hello world")
         summary = model.summary()
         self.assertFalse(summary["ok"])
@@ -859,7 +857,7 @@ class TestStepImport(unittest.TestCase):
 
 class TestChamfer(unittest.TestCase):
     def test_chamfer_takes_the_same_edges_and_scales_with_distance_squared(self):
-        from agentcad import geom, rounding
+        from k1cad import geom, rounding
         small = geom.box(60, 60, 60)
         out_small, info = rounding.chamfer(small, 3)
         big = geom.box(60, 60, 60)
@@ -906,9 +904,9 @@ class TestChamfer(unittest.TestCase):
 
 class TestStepMesh(unittest.TestCase):
     def test_analytic_cylinder_triangulates_to_more_than_its_caps(self):
-        from agentcad import analytic_brep, step_mesh
-        from agentcad.exporters.step import write_step_analytic
-        from agentcad.step_import import load
+        from k1cad import analytic_brep, step_mesh
+        from k1cad.exporters.step import write_step_analytic
+        from k1cad.step_import import load
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "pin.step")
             write_step_analytic(path, analytic_brep.cylinder(12, 40), name="pin")
@@ -919,10 +917,10 @@ class TestStepMesh(unittest.TestCase):
             self.assertAlmostEqual(mesh.signed_volume(), 18095.57, delta=60.0)
 
     def test_faceted_box_triangulates_exactly(self):
-        from agentcad import geom, step_mesh
-        from agentcad.brep import Brep
-        from agentcad.exporters.step import write_step
-        from agentcad.step_import import load
+        from k1cad import geom, step_mesh
+        from k1cad.brep import Brep
+        from k1cad.exporters.step import write_step
+        from k1cad.step_import import load
         with tempfile.TemporaryDirectory() as tmp:
             path = os.path.join(tmp, "box.step")
             write_step(path, Brep.from_mesh(geom.box(30, 20, 10)), name="box")

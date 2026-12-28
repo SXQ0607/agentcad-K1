@@ -1,5 +1,17 @@
 # Changelog
 
+## 0.13.0 (local repair branch; unreleased)
+
+- **Identity / namespace isolation:** Python package, import namespace, CLI command, MCP server/tool prefix and agent Skill are renamed to `k1cad` to avoid file collisions with the unrelated PyPI package `agentcad`. Distribution name is `k1cad` (not published by this patch). Document format string `schema: "agentcad/1"` is retained for compatibility.
+- **Packaging:** minimum Python raised to 3.11 (3.9/3.10 are end-of-life); the wheel now bundles `k1cad/skill/SKILL.md`, and `k1cad skill --dir DIR [--force]` installs it safely.
+- **JSON Schema:** schema generation moved to `model.document_schema()` and fixed so `kind` selects the matching domain's object definitions (the previous comprehension emitted only the `draft` branch); units come from `FACTORS`; strict mode adds `additionalProperties: false`. Tests validate all official examples with external `jsonschema` in both normal and strict modes.
+- **Validation and result contract:** `Document(..., strict=True)` and CLI `--strict` turn every unknown object field into an error; non-strict mode warns on all unknown fields, not only close spelling matches. `Report.to_dict()` adds `delivery_ready = ok and not warnings`. Missing `SPECS` fields actually used for dimensions (`angle`, `radius`, `start`, `end`) are declared; an unused `cylinder.center` key is removed from the assembly example.
+- **MCP:** tools renamed to `k1cad_*`; `k1cad_schema`, `k1cad_batch` and `k1cad_import_dxf` added so all 11 non-transport CLI document jobs have a tool. `CLI_TO_MCP` parity is tested by reading CLI parser subcommands. `k1cad_step` without `out_dir` works. Malformed `params`/`arguments` return JSON-RPC errors without killing the session; `initialize` returns the supported protocol version instead of echoing arbitrary values.
+- **CLI contract:** usage errors now emit structured JSON with code `CLI.USAGE` and exit code 2 (`--help` and `--version` retain standard human output). Default output paths sanitize `doc.name`.
+- **Geometry regression:** analytic STEP export no longer ignores non-default `scale` on a transform; such objects use the polyhedral path so exported dimensions stay correct.
+- **DXF diagnostics:** non-ASCII text that the R12 ASCII writer must replace now emits `DRAFT.NON_ASCII_TEXT`, setting `delivery_ready: false` rather than silently dropping language content.
+- **CI and docs:** CI uses Python 3.11/3.12/3.13 on pinned `ubuntu-24.04`, runs external `jsonschema` contracts and performs an isolated venv wheel-install smoke test. English/Chinese READMEs, `AGENTS.md`, Skill, STEP/rounding docs and `MIGRATION-0.13.md` are aligned to current capabilities and explicitly state external CAD-kernel validation is still required.
+
 ## 0.12.0
 
 - performance: ear clipping walks the ring in x order and tests only the slice

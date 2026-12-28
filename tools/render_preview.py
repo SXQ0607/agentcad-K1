@@ -1,4 +1,4 @@
-"""Pure-python software renderer for agentcad solids.
+"""Pure-python software renderer for K1CAD solids.
 
 Isometric projection, z-buffer rasterisation, two-light flat shading,
 silhouette and crease edges, 2x supersampling. No OpenGL, no matplotlib.
@@ -20,8 +20,8 @@ from array import array
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 sys.path.insert(0, ROOT)
 
-from agentcad.domains import solid  # noqa: E402
-from agentcad.model import load  # noqa: E402
+from k1cad.domains import solid  # noqa: E402
+from k1cad.model import load  # noqa: E402
 
 COS30 = math.cos(math.radians(30.0))
 SIN30 = 0.5
@@ -200,7 +200,7 @@ def render(mesh, path, width=1000, height=720, base=(0.74, 0.79, 0.85),
 
 
 def main(argv=None):
-    parser = argparse.ArgumentParser(description="render an agentcad solid to PNG")
+    parser = argparse.ArgumentParser(description="render an K1CAD solid to PNG")
     parser.add_argument("--doc", required=True, help="solid document (json)")
     parser.add_argument("--out", required=True, help="output png path")
     parser.add_argument("--width", type=int, default=1000)

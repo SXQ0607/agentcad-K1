@@ -10,9 +10,9 @@ import os
 import tempfile
 import unittest
 
-from agentcad.cli import main
-from agentcad.domains import solid
-from agentcad.model import Document
+from k1cad.cli import main
+from k1cad.domains import solid
+from k1cad.model import Document
 
 
 class TestValidationContract(unittest.TestCase):

@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from .build_util import safe_name
 from .domains import draft, ecad, solid
 
 VALIDATORS = {
@@ -42,7 +43,7 @@ def build(doc, out_dir=None, formats=None):
                          hint="supported: solid, ecad, draft")
         return doc.report
     if out_dir is None:
-        out_dir = os.path.join("out", doc.name)
+        out_dir = os.path.join("out", safe_name(doc.name))
     if formats is None:
         formats = DEFAULT_FORMATS.get(doc.kind, ())
     report = fn(doc, out_dir, formats)

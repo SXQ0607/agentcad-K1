@@ -497,6 +497,14 @@ def build(doc, out_dir, formats=("dxf", "svg", "bounds")):
         return rep
     os.makedirs(out_dir, exist_ok=True)
     ents, extents = entities(doc)
+    if "dxf" in formats:
+        for ent in ents:
+            text = ent.get("text") if ent.get("type") == "TEXT" else None
+            if isinstance(text, str) and not text.isascii():
+                rep.warn("DRAFT.NON_ASCII_TEXT",
+                         "DXF R12 ASCII output replaces non-ASCII text with '?'; use SVG or ASCII labels",
+                         obj=doc.name)
+                break
     layers = _layer_map(doc)
     xmin, ymin, xmax, ymax = extents
     pad = max(5.0, 0.05 * max(xmax - xmin, ymax - ymin))

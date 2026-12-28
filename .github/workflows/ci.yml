@@ -4,14 +4,15 @@ on:
   push:
     branches: [main]
   pull_request:
+  workflow_dispatch:
 
 jobs:
-  test:
-    runs-on: ubuntu-latest
+  unit:
+    runs-on: ubuntu-24.04
     strategy:
       fail-fast: false
       matrix:
-        python: ["3.9", "3.11", "3.13"]
+        python: ["3.11", "3.12", "3.13"]
     steps:
       - uses: actions/checkout@v4
       - uses: actions/setup-python@v5
@@ -19,38 +20,111 @@ jobs:
           python-version: ${{ matrix.python }}
       - name: unit tests
         run: python -m unittest discover -s tests -v
-      - name: cli machine contract
-        run: |
-          python -m agentcad.cli validate examples/bracket.solid.json
-          python -m agentcad.cli build examples/boolean.solid.json -o out/ci --formats stl,step
-          python -m agentcad.cli step examples/bracket.solid.json -o out/step
-          python -m agentcad.cli schema > out/schema.json
-          python -c "import json; json.load(open('out/schema.json'))['ok'] if False else None"
-      - name: no third-party imports
+      - name: package imports only standard library
         run: |
           python - <<'PY'
-          import ast, os, sys
+          import ast, pathlib, sys
           stdlib = set(sys.stdlib_module_names)
           bad = []
-          for base, dirs, files in os.walk("agentcad"):
-              dirs[:] = [d for d in dirs if d != "__pycache__"]
-              for name in files:
-                  if not name.endswith(".py"):
+          for path in pathlib.Path("k1cad").rglob("*.py"):
+              tree = ast.parse(path.read_text(encoding="utf-8"))
+              for node in ast.walk(tree):
+                  if isinstance(node, ast.Import):
+                      roots = [a.name.split(".")[0] for a in node.names]
+                  elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
+                      roots = [node.module.split(".")[0]]
+                  else:
                       continue
-                  path = os.path.join(base, name)
-                  tree = ast.parse(open(path, encoding="utf-8").read())
-                  for node in ast.walk(tree):
-                      if isinstance(node, ast.Import):
-                          for alias in node.names:
-                              root = alias.name.split(".")[0]
-                              if root not in stdlib and root != "agentcad":
-                                  bad.append((path, alias.name))
-                      elif isinstance(node, ast.ImportFrom) and node.level == 0 and node.module:
-                          root = node.module.split(".")[0]
-                          if root not in stdlib and root != "agentcad":
-                              bad.append((path, node.module))
+                  for root in roots:
+                      if root not in stdlib and root != "k1cad":
+                          bad.append((str(path), root))
           if bad:
               print("third-party imports found:", bad)
               sys.exit(1)
           print("stdlib only")
           PY
+
+  contracts:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: install independent schema validator
+        run: python -m pip install "jsonschema==4.26.0"
+      - name: validate examples and negative contracts with jsonschema
+        run: |
+          python - <<'PY'
+          import json, pathlib, jsonschema
+          from k1cad.model import document_schema, Document
+          from k1cad.build import validate
+          for strict in (False, True):
+              validator = jsonschema.Draft202012Validator(document_schema(strict)["json_schema"])
+              for path in sorted(pathlib.Path("examples").glob("*.json")):
+                  data = json.loads(path.read_text(encoding="utf-8"))
+                  validator.validate(data)
+                  doc = Document(data, strict=strict)
+                  validate(doc)
+                  assert doc.ok, (path, doc.report.errors)
+          cross = {"schema": "agentcad/1", "kind": "solid", "objects": [
+              {"id": "l", "type": "line", "a": [0, 0], "b": [1, 1]}]}
+          try:
+              jsonschema.Draft202012Validator(document_schema()["json_schema"]).validate(cross)
+          except jsonschema.ValidationError:
+              pass
+          else:
+              raise AssertionError("cross-domain document passed schema")
+          print("independent schema contracts OK")
+          PY
+      - name: unit tests including jsonschema suite
+        run: python -m unittest discover -s tests -v
+      - name: CLI contract smoke
+        run: |
+          set -e
+          WORK="$(mktemp -d)"
+          python -m k1cad.cli --version
+          python -m k1cad.cli describe > "$WORK/describe.json"
+          python -m k1cad.cli schema > "$WORK/schema.json"
+          python -m k1cad.cli validate examples/bracket.solid.json --strict
+          python -m k1cad.cli build examples/boolean.solid.json -o "$WORK/boolean" --formats stl,step
+          python -m k1cad.cli step examples/bracket.solid.json -o "$WORK/step"
+          python -m k1cad.cli skill --dir "$WORK/skills"
+
+  wheel:
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-python@v5
+        with:
+          python-version: "3.12"
+      - name: build wheel
+        run: python -m pip wheel . --no-deps -w dist
+      - name: inspect wheel contents
+        run: |
+          python - <<'PY'
+          import zipfile
+          wheel = next(__import__("pathlib").Path("dist").glob("*.whl"))
+          with zipfile.ZipFile(wheel) as z:
+              names = z.namelist()
+              assert "k1cad/skill/SKILL.md" in names, "packaged skill missing"
+              assert not any(n.startswith("agentcad/") for n in names), "old package namespace present"
+              ep = next(n for n in names if n.endswith("entry_points.txt"))
+              entry = z.read(ep).decode()
+              assert "k1cad = k1cad.cli:main" in entry, entry
+          print("wheel contents OK")
+          PY
+      - name: install wheel in isolated venv and run outside source tree
+        run: |
+          set -e
+          WORK="$(mktemp -d)"
+          python -m venv "$WORK/venv"
+          "$WORK/venv/bin/python" -m pip install --no-deps dist/*.whl
+          mkdir -p "$WORK/run"
+          printf '%s\n' '{"schema":"agentcad/1","kind":"solid","objects":[{"id":"b","type":"box","size":[2,3,4]}]}' > "$WORK/run/sample.json"
+          cd "$WORK/run"
+          "$WORK/venv/bin/k1cad" --version
+          "$WORK/venv/bin/k1cad" validate sample.json --strict
+          "$WORK/venv/bin/k1cad" build sample.json -o out
+          "$WORK/venv/bin/k1cad" skill --dir skill-root
+          test -f skill-root/k1cad/SKILL.md
