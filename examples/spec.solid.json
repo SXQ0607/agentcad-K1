@@ -1,0 +1,24 @@
+{
+  "schema": "agentcad/1",
+  "kind": "solid",
+  "name": "checked_block",
+  "units": "mm",
+  "meta": {
+    "description": "a block that states the size it is supposed to be; the build fails the check if it is not"
+  },
+  "spec": {
+    "bbox": [100, 60, 10],
+    "bbox_tol": 0.1,
+    "volume": 60000,
+    "volume_tol": 1,
+    "min_thickness": 2
+  },
+  "objects": [
+    {
+      "id": "part",
+      "type": "box",
+      "size": [100, 60, 10],
+      "center": false
+    }
+  ]
+}

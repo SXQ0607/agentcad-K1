@@ -1,6 +1,21 @@
 # Changelog
 
-## 0.13.0 (local repair branch; unreleased)
+## 0.14.0
+
+- design intent: a solid document may carry `spec` (`bbox`, `bbox_tol`,
+  `volume`, `volume_tol`, `min_thickness`). `build` measures the result after the
+  files are written and reports `SPEC.BBOX_MISMATCH` / `SPEC.VOLUME_MISMATCH` /
+  `SPEC.THIN_WALL`; a mismatch keeps the files but turns `ok` and
+  `delivery_ready` false - the step from "a file was written" to "the part is
+  the size it claims"
+- schema and strict mode: `spec` is part of the generated JSON Schema, unknown
+  keys warn (error under `--strict`), and `describe` lists the fields and codes
+- docs: `docs/SPEC.md`, a section in both READMEs, and `examples/spec.solid.json`
+- tests: `tests/test_spec.py`, 10 cases - pass, bbox/volume/thickness mismatch,
+  unit conversion, unknown key, non-solid kind, no geometry, code dictionary,
+  schema; 121 tests total
+
+## 0.13.0
 
 - **Identity / namespace isolation:** Python package, import namespace, CLI command, MCP server/tool prefix and agent Skill are renamed to `k1cad` to avoid file collisions with the unrelated PyPI package `agentcad`. Distribution name is `k1cad` (not published by this patch). Document format string `schema: "agentcad/1"` is retained for compatibility.
 - **Packaging:** minimum Python raised to 3.11 (3.9/3.10 are end-of-life); the wheel now bundles `k1cad/skill/SKILL.md`, and `k1cad skill --dir DIR [--force]` installs it safely.

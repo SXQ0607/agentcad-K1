@@ -201,6 +201,9 @@ SPECS = {
     },
 }
 
+#: keys allowed inside the optional document-level ``spec`` block
+SPEC_KEYS = ("bbox", "bbox_tol", "volume", "volume_tol", "min_thickness")
+
 
 class Document:
     """Validated wrapper around the raw JSON dictionary."""
@@ -220,6 +223,7 @@ class Document:
         self._validate_header()
         self._index()
         self.check_unknown_fields(SPECS.get(self.kind or "", {}))
+        self.check_spec()
 
     # -- public ------------------------------------------------------------
     @property
@@ -319,6 +323,50 @@ class Document:
                 continue
             self._by_id[oid] = obj
             self.objects.append(obj)
+
+    # -- design intent -----------------------------------------------------
+    def check_spec(self):
+        """Validate the optional document-level spec block, structure only.
+
+        Whether the numbers are met needs the mesh, so it is decided after the
+        build; this pass only makes sure the block itself is well formed. An
+        unknown key warns, and errors in strict mode like any other field.
+        """
+        spec = self.raw.get("spec")
+        if spec is None:
+            return
+        if not isinstance(spec, dict):
+            self.report.error("DOC.SPEC_TYPE", "spec must be an object", field="spec",
+                              hint='{"bbox": [x, y, z], "volume": 1234.5}')
+            return
+        for key in spec:
+            if key not in SPEC_KEYS:
+                message = "spec.%s is not a documented field" % key
+                hint = "known fields: %s" % ", ".join(SPEC_KEYS)
+                if self.strict:
+                    self.report.error("DOC.SPEC_UNKNOWN", message, field=key, hint=hint)
+                else:
+                    self.report.warn("DOC.SPEC_UNKNOWN", message, field=key, hint=hint)
+        bbox = spec.get("bbox")
+        if bbox is not None:
+            ok = (isinstance(bbox, list) and len(bbox) == 3
+                  and all(isinstance(v, (int, float)) and not isinstance(v, bool) for v in bbox))
+            if not ok:
+                self.report.error("DOC.SPEC_TYPE", "spec.bbox must be [x, y, z] numbers",
+                                  field="bbox")
+            elif any(v <= 0 for v in bbox):
+                self.report.error("DOC.SPEC_RANGE", "spec.bbox entries must be positive",
+                                  field="bbox")
+        for key in ("bbox_tol", "volume", "volume_tol", "min_thickness"):
+            value = spec.get(key)
+            if value is None:
+                continue
+            if not isinstance(value, (int, float)) or isinstance(value, bool):
+                self.report.error("DOC.SPEC_TYPE", "spec.%s must be a number" % key, field=key)
+            elif value < 0:
+                self.report.error("DOC.SPEC_RANGE", "spec.%s must not be negative" % key, field=key)
+            elif key in ("volume", "min_thickness") and value == 0:
+                self.report.error("DOC.SPEC_RANGE", "spec.%s must be positive" % key, field=key)
 
     def check_unknown_fields(self, specs):
         """Report every undocumented object field, without silently dropping any.
@@ -478,6 +526,18 @@ def document_schema(strict=False):
         "layers": {"type": "array"},
         "blocks": {"type": "object"},
         "meta": {"type": "object"},
+        "spec": {
+            "type": "object",
+            "properties": {
+                "bbox": {"type": "array", "items": {"type": "number"},
+                         "minItems": 3, "maxItems": 3},
+                "bbox_tol": {"type": "number"},
+                "volume": {"type": "number"},
+                "volume_tol": {"type": "number"},
+                "min_thickness": {"type": "number"},
+            },
+            "additionalProperties": not strict,
+        },
     }
     branches = []
     for kind in KINDS:
@@ -526,6 +586,18 @@ def describe():
             "draft": ["dxf", "svg", "bounds.json"],
         },
         "codes": CODES,
+        "spec": {
+            "where": "document.spec, solid only, checked after the files are written",
+            "fields": {
+                "bbox": "[x, y, z] expected bounding box size, in document units",
+                "bbox_tol": "absolute tolerance, default 0.5",
+                "volume": "expected volume, document units cubed",
+                "volume_tol": "absolute tolerance, default max(1e-3, 1e-4 * volume)",
+                "min_thickness": "minimum equivalent wall thickness 2V/S, document units",
+            },
+            "codes": ["SPEC.BBOX_MISMATCH", "SPEC.VOLUME_MISMATCH", "SPEC.THIN_WALL"],
+            "note": "a mismatch is a design failure: files are still written, ok turns false",
+        },
         "strict": "Document(raw, strict=True) or --strict on validate/build rejects unknown fields",
         "delivery_ready": "ok is true and there are no warnings; external spec and kernel checks are still required",
         "cli": [

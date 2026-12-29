@@ -59,6 +59,21 @@ k1cad build examples/plate.draft.json -o out/plate
 
 All normal CLI commands emit one JSON object and use exit codes `0` (no errors), `1` (diagnostic errors or failed operation) or `2` (usage error). `argparse --help` / `--version` remain standard human CLI output. Unexpected internal exceptions are caught by `main()` and returned as JSON with code `CLI.INTERNAL`.
 
+## Design intent checks
+
+A solid document can state the numbers it expects, next to the objects:
+
+    "spec": {"bbox": [100, 60, 10], "bbox_tol": 0.1,
+             "volume": 60000, "volume_tol": 1, "min_thickness": 2}
+
+`k1cad build` writes the files as usual and then measures them: bounding box,
+volume and the equivalent wall thickness 2V/S, in the document's own units. A
+mismatch is a design failure, not a build failure - the report keeps the file
+list, sets `ok` and `delivery_ready` to false and names the code
+(`SPEC.BBOX_MISMATCH`, `SPEC.VOLUME_MISMATCH`, `SPEC.THIN_WALL`). Only the first
+solid is checked. Details in `docs/SPEC.md`; the honest limit is that it proves
+the part matches the numbers you wrote, not that the numbers were right.
+
 ## The result contract: `ok` vs `delivery_ready`
 
 Every `Report`-based result contains both fields:

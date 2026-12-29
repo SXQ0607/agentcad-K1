@@ -59,6 +59,15 @@ k1cad build examples/plate.draft.json -o out/plate
 
 常规命令输出一个 JSON 对象：退出码 `0` 表示无错误，`1` 表示有诊断错误或操作失败，`2` 表示用法错误。`--help` 和 `--version` 保留 argparse 的标准文本输出。未预料的内部异常也会由 `main()` 转成 `CLI.INTERNAL` JSON。
 
+## 尺寸意图检查
+
+实体文档可以在 objects 旁边写明它期望的尺寸：
+
+    "spec": {"bbox": [100, 60, 10], "bbox_tol": 0.1,
+             "volume": 60000, "volume_tol": 1, "min_thickness": 2}
+
+`k1cad build` 照常写出文件，然后实测比对：包围盒、体积、等效壁厚 2V/S，数值按文档自己的单位读。不符属于设计失败而不是构建失败——报告仍列出已写出的文件，但把 `ok` 与 `delivery_ready` 置为 false，并给出 `SPEC.BBOX_MISMATCH`、`SPEC.VOLUME_MISMATCH`、`SPEC.THIN_WALL` 之一。只检查第一个实体。细节在 `docs/SPEC.md`；它的诚实边界是：证明零件与你写下的数字一致，不证明这些数字是对的。
+
 ## `ok` 与 `delivery_ready` 的区别
 
 基于 `Report` 的结果同时给出两个布尔值：

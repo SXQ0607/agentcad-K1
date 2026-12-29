@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 
+from . import spec_check
 from .build_util import safe_name
 from .domains import draft, ecad, solid
 
@@ -48,4 +49,5 @@ def build(doc, out_dir=None, formats=None):
         formats = DEFAULT_FORMATS.get(doc.kind, ())
     report = fn(doc, out_dir, formats)
     report.stats["out_dir"] = os.path.abspath(out_dir)
+    spec_check.check(doc, report)
     return report
