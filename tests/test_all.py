@@ -598,9 +598,11 @@ class TestAssemblyInspect(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp:
             report = build_inspect(doc, out_dir=tmp)
             self.assertTrue(report.ok, report.errors)
-            pairs = report.stats["report"]["interference"]["pairs"]
+            data = report.stats["report"]["interference"]
+            pairs = data["pairs"]
             self.assertEqual(len(pairs), 1)
-            self.assertAlmostEqual(pairs[0]["overlap_volume"], 4000.0, delta=1.0)
+            self.assertEqual(data["method"], "mesh")
+            self.assertAlmostEqual(pairs[0]["bbox_overlap_volume"], 4000.0, delta=1.0)
             self.assertIn("INSPECT.INTERFERENCE", [w["code"] for w in report.warnings])
 
     def test_single_part_has_no_interference_block(self):

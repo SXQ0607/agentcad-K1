@@ -12,6 +12,10 @@ SEVERITY_WARNING = "warning"
 
 #: code -> one-line meaning, surfaced by the describe tool
 CODES = {
+    "CLI.INTERNAL": "an unexpected exception was caught and reported as JSON",
+    "CLI.USAGE": "the command line could not be parsed",
+    "SKILL.EXISTS": "the skill directory already exists; pass --force",
+    "DOC.JSON_INVALID": "the file or text is not valid JSON",
     "DOC.NOT_OBJECT": "document must be a JSON object",
     "DOC.SCHEMA_MISSING": "missing schema field",
     "DOC.SCHEMA_UNSUPPORTED": "schema is not agentcad/1",

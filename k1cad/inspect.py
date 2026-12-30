@@ -10,6 +10,7 @@ from __future__ import annotations
 import math
 import os
 
+from . import interference
 from .build_util import register_file, safe_name
 from .domains import solid
 from .exporters.tables import write_json
@@ -104,30 +105,57 @@ def build(doc, out_dir, part=None, formats=("json",)):
 
     data = analyse(mesh)
     if part is None and len(roots) > 1:
-        boxes = []
+        meshes = {}
         cache = {oid: mesh}
         for root in roots:
-            other = mesh if root["id"] == oid else solid.mesh_of(doc, root["id"], cache, set())
+            rid = root["id"]
+            other = mesh if rid == oid else solid.mesh_of(doc, rid, cache, set())
             if other is None or not other.tris:
                 continue
-            lo, hi = other.bounds()
-            boxes.append((root["id"], lo, hi))
+            meshes[rid] = other
+        ids = list(meshes)
         pairs = []
-        for i in range(len(boxes)):
-            for j in range(i + 1, len(boxes)):
-                ida, loa, hia = boxes[i]
-                idb, lob, hib = boxes[j]
+        box_only = []
+        skipped = False
+        for i in range(len(ids)):
+            for j in range(i + 1, len(ids)):
+                ida, idb = ids[i], ids[j]
+                ma, mb = meshes[ida], meshes[idb]
+                loa, hia = ma.bounds()
+                lob, hib = mb.bounds()
                 lo = [max(loa[k], lob[k]) for k in range(3)]
                 hi = [min(hia[k], hib[k]) for k in range(3)]
-                if all(hi[k] - lo[k] > 1e-6 for k in range(3)):
-                    vol = (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2])
-                    pairs.append({"a": ida, "b": idb, "overlap_volume": round(vol, 3),
-                                  "bbox": {"min": [round(v, 3) for v in lo],
-                                           "max": [round(v, 3) for v in hi]}})
-        data["interference"] = {"method": "bbox", "pairs": pairs}
+                if not all(hi[k] - lo[k] > 1e-6 for k in range(3)):
+                    continue
+                hit = interference.meshes_intersect(ma, mb)
+                entry = {"a": ida, "b": idb,
+                         "bbox": {"min": [round(v, 3) for v in lo],
+                                  "max": [round(v, 3) for v in hi]},
+                         "bbox_overlap_volume": round(
+                             (hi[0] - lo[0]) * (hi[1] - lo[1]) * (hi[2] - lo[2]), 3)}
+                if hit["skipped"]:
+                    skipped = True
+                    entry["method"] = "bbox"
+                    entry["note"] = "triangle budget exceeded, box answer only"
+                    pairs.append(entry)
+                elif hit["intersect"]:
+                    entry["method"] = "mesh"
+                    entry["triangles_checked"] = hit["checked"]
+                    pairs.append(entry)
+                else:
+                    box_only.append({"a": ida, "b": idb,
+                                     "bbox_overlap_volume": entry["bbox_overlap_volume"]})
+        data["interference"] = {
+            "method": "mixed" if skipped else "mesh",
+            "pairs": pairs,
+            "bbox_overlap_without_contact": box_only,
+            "budget_exceeded": skipped,
+        }
         if pairs:
             rep.warn("INSPECT.INTERFERENCE",
-                     "%d part pair(s) overlap by bounding box" % len(pairs),
+                     "%d part pair(s) intersect (%s)" % (
+                         len(pairs), "triangle-level where the budget allowed"
+                         if skipped else "triangle-level"),
                      data={"pairs": pairs})
     data["name"] = doc.name
     data["part"] = oid

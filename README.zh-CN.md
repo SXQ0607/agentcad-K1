@@ -131,6 +131,8 @@ CI 的 `contracts` 任务会安装独立的 `jsonschema` 包，对全部官方�
 
 ## 批处理、导入与检查
 
+零件之间的干涉改用三角相交判定，而不是包围盒：塞在间隙孔里的销不再被报成碰撞；超出配对预算时退回包围盒结论，并标明 `"method": "mixed"`。`tools/audit.py` 度量项目自身的薄弱处（坏输入是否崩溃、契约是否漂移、网格是否闭合），`docs/AUDIT.md` 记录已修与未修。
+
 ```bash
 k1cad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/batch --jobs 2
 k1cad views examples/bracket.solid.json -o out/views

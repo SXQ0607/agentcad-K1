@@ -456,6 +456,13 @@ def intersect(a, b):
     return mesh_of(na.all_polygons())
 
 
+def _close(mesh):
+    """Stitch the T-junctions a cut leaves, so the shell is closed topologically."""
+    from .mesh_repair import repair
+    repair(mesh)
+    return mesh
+
+
 OPS = {"union": union, "subtract": subtract, "intersect": intersect}
 
 
@@ -484,8 +491,9 @@ def boolean(meshes, op="union"):
             merged = []
             for part in tools:
                 merged.extend(part)
-            return _subtract_nodes(Node(base_polys), Node(merged))
+            result = _subtract_nodes(Node(base_polys), Node(merged))
+            return _close(result)
     result = items[0]
     for other in items[1:]:
         result = fn(result, other)
-    return result
+    return _close(result)

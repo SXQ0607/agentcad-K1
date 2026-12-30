@@ -136,6 +136,12 @@ Document-based tools accept inline `document` or a `path` to a document file. `k
 
 ## Batches, patterns, views and inspection
 
+Interference between parts is decided by triangle tests, not by boxes: a pin
+inside a clearance hole is no longer a clash, and a pair budget falls back to
+the box answer with `"method": "mixed"` rather than pretending. `tools/audit.py`
+measures the project's own weak spots (crashes on bad input, contract drift,
+open meshes) and `docs/AUDIT.md` records what is fixed and what is not.
+
 ```bash
 k1cad batch examples/batch/block.tpl.json examples/batch/sizes.csv -o out/batch --jobs 2
 k1cad views examples/bracket.solid.json -o out/views

@@ -1,5 +1,25 @@
 # Changelog
 
+## 0.15.0
+
+- audit: `tools/audit.py` measures six things instead of guessing at them -
+  hygiene, contracts, robustness, geometry, docs, packaging. Before this release
+  it found 15 crashes, 3 codes missing from the dictionary and one example that
+  was not watertight; `docs/AUDIT.md` keeps the table of what was fixed and what
+  is deliberately still open
+- robustness: a truncated or invalid JSON file used to raise `JSONDecodeError`
+  out of `loads()`; it now comes back as a document with `DOC.JSON_INVALID`.
+  `CLI.INTERNAL`, `CLI.USAGE` and `SKILL.EXISTS` were emitted but missing from
+  `CODES`: the dictionary is now 78 codes and the audit reports none missing
+- geometry: `mesh_repair.repair` inserts the T-junction vertices a boolean leaves
+  behind, so `examples/boolean.solid.json` is watertight with the volume unchanged
+  (47411.527). A boolean now returns a closed shell instead of a closed-looking one
+- inspection: interference is decided by triangle-triangle tests, with the
+  bounding box as prefilter and a pair budget that degrades to the box answer and
+  says so (`method: "mesh" | "mixed"`). A pin in a clearance hole is no longer
+  reported as a clash; `pairs[].bbox_overlap_volume` keeps the old number visible
+- tests: 131 total, 10 new (mesh repair 4, interference 6)
+
 ## 0.14.0
 
 - design intent: a solid document may carry `spec` (`bbox`, `bbox_tol`,

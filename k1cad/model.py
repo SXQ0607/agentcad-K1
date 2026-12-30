@@ -470,13 +470,28 @@ class Document:
         return [o for o in self.objects if o.get("id") not in used]
 
 
+def _invalid_json(exc, strict):
+    """A malformed document still has to come back as a document, not a traceback."""
+    doc = Document({}, strict=strict)
+    doc.report.errors = []
+    doc.report.error("DOC.JSON_INVALID", "not valid JSON: %s" % exc,
+                     hint="check for a truncated file, a trailing comma or a bad escape")
+    return doc
+
+
 def loads(text, strict=False):
-    return Document(json.loads(text), strict=strict)
+    try:
+        return Document(json.loads(text), strict=strict)
+    except json.JSONDecodeError as exc:
+        return _invalid_json(exc, strict)
 
 
 def load(path, strict=False):
-    with open(path, "r", encoding="utf-8") as fh:
-        return Document(json.load(fh), strict=strict)
+    try:
+        with open(path, "r", encoding="utf-8") as fh:
+            return Document(json.load(fh), strict=strict)
+    except json.JSONDecodeError as exc:
+        return _invalid_json(exc, strict)
 
 
 def document_schema(strict=False):
