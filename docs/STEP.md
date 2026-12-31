@@ -26,6 +26,36 @@ Consequences:
 - A `boolean` result is polyhedral. Holes cut by a faceted boolean tool remain faceted in STEP.
 - A topological mesh `watertight` check is different from a downstream kernel's solid validity check.
 
+## Assembly export
+
+`k1cad step FILE --assembly` (MCP `k1cad_step` with `"assembly": true`) writes every root
+into **one** `.step` instead of one file per part:
+
+- one `PRODUCT` / `PRODUCT_DEFINITION` / `ADVANCED_BREP_SHAPE_REPRESENTATION` per part,
+  named after the object id, so a reader shows a tree with names;
+- one assembly `PRODUCT` plus a `SHAPE_REPRESENTATION`;
+- one `NEXT_ASSEMBLY_USAGE_OCCURRENCE` per part, from the assembly definition to the
+  part definition;
+- one `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` per part, holding
+  `REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION` and
+  `ITEM_DEFINED_TRANSFORMATION`.
+
+Boundaries - read these before claiming more than a named tree:
+
+- geometry is written in world coordinates and every placement is the identity, so the
+  file records names and usage, **not** per-part transforms. Real transforms are the
+  next step.
+- every part is faceted. `--surface analytic` applies to single-part export only; an
+  assembly reports `STEP.ASSEMBLY_FACETED`.
+- a single root with `--assembly` still writes one part file; a tree of one is noise.
+- the edge and point caches are keyed by coordinates, not by vertex indices, because an
+  assembly switches the active b-rep between parts. `ORIENTED_EDGE` orientation comes
+  from the direction the curve was written in, not from index order.
+- `check_step` now counts `NEXT_ASSEMBLY_USAGE_OCCURRENCE` and
+  `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION`, so a missing tree is visible. It still
+  proves structure only; the release gate below is unchanged.
+- `import-step` reads the first `MANIFOLD_SOLID_BREP`. It does not rebuild the tree.
+
 ## STEP import and triangulation
 
 `import-step` (`step_import.py`) is a bounded reader for the documented AP214 subset used by this project first, not a general industrial STEP importer. It supports the entities listed in `agentcad/step_import.py` and CLI/MCP output `problems`.

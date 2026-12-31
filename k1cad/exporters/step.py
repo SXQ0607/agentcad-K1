@@ -109,22 +109,35 @@ class _Writer:
 
     # -- topology ----------------------------------------------------------
     def edge_curve(self, a, b):
-        key = (a, b) if a < b else (b, a)
+        """Return (edge id, forward key) for the edge between vertices a and b.
+
+        The cache is keyed by coordinates, not by indices: an assembly switches
+        self.brep between parts, and index 0 is a different point in each of
+        them. The forward key is the direction the EDGE_CURVE was written in, so
+        oriented_edge() can decide .T. / .F. without trusting index order.
+        """
+        pa = self.brep.vertices[a]
+        pb = self.brep.vertices[b]
+        ka = (round(pa[0], 6), round(pa[1], 6), round(pa[2], 6))
+        kb = (round(pb[0], 6), round(pb[1], 6), round(pb[2], 6))
+        key = (ka, kb) if ka < kb else (kb, ka)
         got = self.edges.get(key)
         if got is not None:
             return got
-        pa = self.brep.vertices[key[0]]
-        pb = self.brep.vertices[key[1]]
         va = self.vertex(pa)
         vb = self.vertex(pb)
         line = self.emit("LINE('',#%d,#%d)" % (self.point(pa), self.vector(geom.v_sub(pb, pa))))
-        got = self.emit("EDGE_CURVE('',#%d,#%d,#%d,.T.)" % (va, vb, line))
+        got = (self.emit("EDGE_CURVE('',#%d,#%d,#%d,.T.)" % (va, vb, line)), (ka, kb))
         self.edges[key] = got
         return got
 
     def oriented_edge(self, a, b):
-        curve = self.edge_curve(a, b)
-        same = a < b
+        curve, forward = self.edge_curve(a, b)
+        pa = self.brep.vertices[a]
+        pb = self.brep.vertices[b]
+        ka = (round(pa[0], 6), round(pa[1], 6), round(pa[2], 6))
+        kb = (round(pb[0], 6), round(pb[1], 6), round(pb[2], 6))
+        same = (ka, kb) == forward
         return self.emit("ORIENTED_EDGE('',*,*,#%d,%s)" % (curve, ".T." if same else ".F."))
 
     def face(self, face):
@@ -216,6 +229,112 @@ def write_step(path, brep, name="", author="", organisation="", version="", time
     }
 
 
+def write_step_assembly(path, parts, name="", author="", organisation="",
+                        version="", timestamp=None):
+    """Write several b-reps as one AP214 assembly.
+
+    Each part keeps its own PRODUCT, definition and shape, and one
+    NEXT_ASSEMBLY_USAGE_OCCURRENCE connects it to the assembly definition with a
+    CONTEXT_DEPENDENT_SHAPE_REPRESENTATION. A reader therefore shows a tree with
+    names instead of one anonymous blob.
+
+    Geometry is written in world coordinates and every part placement is the
+    identity: the tree says what the parts are called and that they are used,
+    not where each one was moved to. Feeding real transforms through is the
+    next step, and docs/STEP.md says so.
+    """
+    if timestamp is None:
+        import datetime
+        timestamp = datetime.datetime.now().strftime("%Y-%m-%dT%H:%M:%S")
+    if not parts:
+        raise ValueError("an assembly needs at least one part")
+    label = name or "assembly"
+    writer = _Writer(parts[0][1], label)
+
+    context = writer.emit("APPLICATION_CONTEXT('automotive design')")
+    writer.emit("APPLICATION_PROTOCOL_DEFINITION('international standard',"
+                "'automotive_design',2000,#%d)" % context)
+    product_context = writer.emit("PRODUCT_CONTEXT('',#%d,'mechanical')" % context)
+    definition_context = writer.emit("PRODUCT_DEFINITION_CONTEXT('part definition',"
+                                     "#%d,'design')" % context)
+
+    length_unit = writer.emit("(LENGTH_UNIT()NAMED_UNIT(*)SI_UNIT(.MILLI.,.METRE.))")
+    angle_unit = writer.emit("(NAMED_UNIT(*)PLANE_ANGLE_UNIT()SI_UNIT($,.RADIAN.))")
+    solid_angle_unit = writer.emit("(NAMED_UNIT(*)SI_UNIT($,.STERADIAN.)SOLID_ANGLE_UNIT())")
+    uncertainty = writer.emit("UNCERTAINTY_MEASURE_WITH_UNIT(LENGTH_MEASURE(1.E-06),"
+                              "#%d,'distance_accuracy_value','')" % length_unit)
+    representation_context = writer.emit(
+        "(GEOMETRIC_REPRESENTATION_CONTEXT(3)"
+        "GLOBAL_UNCERTAINTY_ASSIGNED_CONTEXT((#%d))"
+        "GLOBAL_UNIT_ASSIGNED_CONTEXT((#%d,#%d,#%d))"
+        "REPRESENTATION_CONTEXT('',''))"
+        % (uncertainty, length_unit, angle_unit, solid_angle_unit))
+
+    identity = writer.placement((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+    asm_product = writer.emit("PRODUCT('%s','%s','',(#%d))"
+                              % (_text(label), _text(label), product_context))
+    asm_formation = writer.emit("PRODUCT_DEFINITION_FORMATION('','',#%d)" % asm_product)
+    asm_definition = writer.emit("PRODUCT_DEFINITION('design','',#%d,#%d)"
+                                 % (asm_formation, definition_context))
+    asm_shape = writer.emit("PRODUCT_DEFINITION_SHAPE('','',#%d)" % asm_definition)
+    asm_rep = writer.emit("SHAPE_REPRESENTATION('%s',(#%d),#%d)"
+                          % (_text(label), identity, representation_context))
+    writer.emit("SHAPE_DEFINITION_REPRESENTATION(#%d,#%d)" % (asm_shape, asm_rep))
+
+    counts = {"faces": 0, "parts": 0}
+    for index, (part_name, brep) in enumerate(parts, start=1):
+        text = _text(part_name or ("part_%02d" % index))
+        writer.brep = brep
+        product = writer.emit("PRODUCT('%s','%s','',(#%d))" % (text, text, product_context))
+        formation = writer.emit("PRODUCT_DEFINITION_FORMATION('','',#%d)" % product)
+        definition = writer.emit("PRODUCT_DEFINITION('design','',#%d,#%d)"
+                                 % (formation, definition_context))
+        shape = writer.emit("PRODUCT_DEFINITION_SHAPE('','',#%d)" % definition)
+        faces = [writer.face(face) for face in brep.faces]
+        counts["faces"] += len(faces)
+        counts["parts"] += 1
+        shell = writer.emit("CLOSED_SHELL('',(%s))"
+                            % ",".join("#%d" % fid for fid in faces))
+        solid = writer.emit("MANIFOLD_SOLID_BREP('%s',#%d)" % (text, shell))
+        axes = writer.placement((0.0, 0.0, 0.0), (0.0, 0.0, 1.0), (1.0, 0.0, 0.0))
+        rep = writer.emit("ADVANCED_BREP_SHAPE_REPRESENTATION('%s',(#%d,#%d),#%d)"
+                          % (text, solid, axes, representation_context))
+        writer.emit("SHAPE_DEFINITION_REPRESENTATION(#%d,#%d)" % (shape, rep))
+        writer.emit("NEXT_ASSEMBLY_USAGE_OCCURRENCE('%d','%s','',#%d,#%d,$)"
+                    % (index, text, asm_definition, definition))
+        transform = writer.emit("ITEM_DEFINED_TRANSFORMATION('','',#%d,#%d)"
+                                % (axes, identity))
+        relation = writer.emit(
+            "(REPRESENTATION_RELATIONSHIP('','',#%d,#%d)"
+            "REPRESENTATION_RELATIONSHIP_WITH_TRANSFORMATION(#%d)"
+            "SHAPE_REPRESENTATION_RELATIONSHIP())"
+            % (rep, asm_rep, transform))
+        writer.emit("CONTEXT_DEPENDENT_SHAPE_REPRESENTATION(#%d,#%d)"
+                    % (relation, shape))
+
+    header = "\n".join([
+        "ISO-10303-21;",
+        "HEADER;",
+        "FILE_DESCRIPTION(('K1CAD polyhedral assembly'),'2;1');",
+        "FILE_NAME('%s','%s',('%s'),('%s'),'k1cad %s','k1cad','');"
+        % (_text(label), timestamp, _text(author), _text(organisation), _text(version)),
+        "FILE_SCHEMA(('AUTOMOTIVE_DESIGN { 1 0 10303 214 1 1 1 1 }'));",
+        "ENDSEC;",
+        "DATA;",
+    ])
+    body = "\n".join(header.split("\n") + writer.entities + [
+        "ENDSEC;",
+        "END-ISO-10303-21;",
+    ]) + "\n"
+    folder = os.path.dirname(os.path.abspath(path))
+    if folder and not os.path.isdir(folder):
+        os.makedirs(folder, exist_ok=True)
+    with io.open(path, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(body)
+    return {"entities": len(writer.entities), "faces": counts["faces"],
+            "parts": counts["parts"], "bytes": len(body.encode("utf-8"))}
+
+
 def check_step(path):
     """Structural self check of a written STEP file."""
     with io.open(path, "r", encoding="utf-8") as handle:
@@ -242,7 +361,8 @@ def check_step(path):
     counts = {}
     for key in ("ADVANCED_FACE", "EDGE_CURVE", "ORIENTED_EDGE", "EDGE_LOOP",
                 "CLOSED_SHELL", "MANIFOLD_SOLID_BREP", "ADVANCED_BREP_SHAPE_REPRESENTATION",
-                "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "CIRCLE"):
+                "CYLINDRICAL_SURFACE", "CONICAL_SURFACE", "CIRCLE",
+                "NEXT_ASSEMBLY_USAGE_OCCURRENCE", "CONTEXT_DEPENDENT_SHAPE_REPRESENTATION"):
         counts[key] = text.count(key)
     if not counts["MANIFOLD_SOLID_BREP"]:
         problems.append("no MANIFOLD_SOLID_BREP")

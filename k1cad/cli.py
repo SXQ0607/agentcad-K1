@@ -159,7 +159,8 @@ def cmd_step(args):
         return EXIT_FAIL
     from .steper import build as build_step
     out_dir = args.out or os.path.join("out", safe_name(doc.name or "step") + "_step")
-    report = build_step(doc, out_dir=out_dir, part=args.part, surface=args.surface)
+    report = build_step(doc, out_dir=out_dir, part=args.part, surface=args.surface,
+                        assembly=args.assembly)
     payload = report.to_dict()
     payload["kind"] = "step"
     payload["name"] = doc.name
@@ -324,6 +325,8 @@ def build_parser():
     p.add_argument("--part", default=None, help="object id to export, default: every root")
     p.add_argument("--surface", default="auto", choices=("auto", "analytic", "faceted"),
                    help="auto: exact surfaces for cylinders and cones, facets otherwise")
+    p.add_argument("--assembly", action="store_true",
+                   help="write every root into one assembly STEP with a product per part")
     p.set_defaults(func=cmd_step)
 
     p = sub.add_parser("skill", help="install the bundled agent SKILL.md into a skills directory")

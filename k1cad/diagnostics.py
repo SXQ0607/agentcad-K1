@@ -46,6 +46,7 @@ CODES = {
     "STEP.NOT_CLOSED": "the shell is not closed after stitching",
     "STEP.CHECK_FAILED": "the written STEP file failed the structural check",
     "STEP.SURFACE_UNKNOWN": "unknown surface mode",
+    "STEP.ASSEMBLY_FACETED": "an assembly is written with planar facets",
     "SPEC.BBOX_MISMATCH": "bounding box does not match the spec",
     "SPEC.VOLUME_MISMATCH": "volume does not match the spec",
     "SPEC.THIN_WALL": "equivalent wall thickness is below the spec",

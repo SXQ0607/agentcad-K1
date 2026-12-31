@@ -139,6 +139,7 @@ TOOLS = [
             "part": {"type": "string"},
             "out_dir": {"type": "string"},
             "surface": {"type": "string", "enum": ["auto", "analytic", "faceted"]},
+            "assembly": {"type": "boolean"},
         })),
     },
 ]
@@ -212,7 +213,8 @@ def call_tool(name, arguments):
         doc = _document(arguments, strict=bool(arguments.get("strict")))
         report = step_build(doc, out_dir=arguments.get("out_dir"),
                             part=arguments.get("part"),
-                            surface=arguments.get("surface") or "auto")
+                            surface=arguments.get("surface") or "auto",
+                            assembly=bool(arguments.get("assembly")))
         return _text(_report_payload(report), is_error=not report.ok)
     if name == "k1cad_views":
         doc = _document(arguments, strict=bool(arguments.get("strict")))

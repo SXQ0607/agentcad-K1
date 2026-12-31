@@ -1,5 +1,28 @@
 # Changelog
 
+## 0.16.0
+
+- STEP assembly: `k1cad step FILE --assembly` (MCP `k1cad_step` with `"assembly": true`)
+  writes every root into one AP214 file with a product per part, named after the object
+  id, one `NEXT_ASSEMBLY_USAGE_OCCURRENCE` each, and a
+  `CONTEXT_DEPENDENT_SHAPE_REPRESENTATION` carrying the transformation relationship.
+  Before this release the exporter could only write one unnamed solid per file, so a
+  multi-part design reached other CAD as a pile of files with no structure
+- honest boundary: geometry stays in world coordinates and each placement is the
+  identity, so the file carries names and usage but not per-part transforms; every part
+  is faceted and an assembly of analytic primitives reports `STEP.ASSEMBLY_FACETED`
+- writer correctness: edge and point caches are keyed by coordinates rather than vertex
+  indices, because an assembly switches the active b-rep between parts;
+  `ORIENTED_EDGE` now takes its `.T.`/`.F.` flag from the direction the curve was
+  written in. The first attempt used index order and broke a regression test
+  (a box triangulated into 5 triangles instead of 12) - the investigation notes are in
+  `docs/AUDIT.md`
+- `check_step` counts the two assembly entities; `STEP.ASSEMBLY_FACETED` is registered
+  in the 79-code dictionary
+- version strings in STEP headers are no longer pinned to `0.6.0`; they follow
+  `k1cad.__version__`
+- tests: 135 total, 4 new (`tests/test_assembly_step.py`)
+
 ## 0.15.0
 
 - audit: `tools/audit.py` measures six things instead of guessing at them -
