@@ -371,10 +371,10 @@ def _low_stem_v(u):
 
 def render_qinghua(w, h, tex_def):
     B = QINGHUA_BANDS
-    blue_d = _rgb255(tex_def.get("color2") or "#1D367A")
-    blue_m = _rgb255("#2E55A8")
-    white = _rgb255("#F3F1E7")
-    warm_white = _rgb255("#E9E5D8")
+    blue_d = _rgb255(tex_def.get("color2") or "#2A4678")
+    blue_m = _rgb255("#4F709E")
+    white = _rgb255("#F4F2EA")
+    warm_white = _rgb255("#ECEBE3")
     foot_clay = _rgb255("#D8D0BE")
     fire_red = _rgb255("#BE9573")
 
@@ -648,18 +648,51 @@ def render_qinghua(w, h, tex_def):
             bc_g = base_buf[idx_b * 3 + 1]
             bc_b = base_buf[idx_b * 3 + 2]
             if b_val > 0.004 and not is_foot:
-                diff = diff_noise.fbm(u_b * 110.0, vh_b * 110.0, 110.0, 3)
-                speck = diff_noise.sample(u_b * 200.0, vh_b * 200.0, 200.0)
-                b_clamp = min(1.0, max(0.0, b_val))
-                col_blue = _mix((cobalt_r, cobalt_g, cobalt_b), (wash_r, wash_g, wash_b),
-                                max(0.0, (1.0 - b_clamp)) * 0.78 + (diff - 0.5) * 0.22)
-                if b_clamp > 0.76 and speck > 0.87:
-                    col_blue = _mix(col_blue, (38.0, 36.0, 44.0), 0.55)
-                mix_t = min(1.0, max(0.0, (b_clamp - 0.015) * 1.04))
+                diff = diff_noise.fbm(u_b * 95.0, vh_b * 95.0, 95.0, 3)
+                fine_n = diff_noise.fbm(u_b * 210.0, vh_b * 210.0, 210.0, 2)
+                speck = diff_noise.sample(u_b * 175.0, vh_b * 175.0, 175.0)
+                # Brush wash bloom: low-freq & mid-freq noise perturbs concentration -> organic brush-edge water bleed
+                b_raw = min(1.0, max(0.0, b_val))
+                b_clamp = min(1.0, max(0.0, b_raw + (diff - 0.5) * 0.22 + (fine_n - 0.5) * 0.10))
+
+                # Five-stage authentic cobalt palette: water-rinse pale -> wash blue-grey -> mid cobalt -> deep cobalt -> concentrated ink blue
+                # Prevent pure electric blue: use grey-blue undertones in pale stages
+                c_water = (178.0, 196.0, 218.0)
+                c_pale = (110.0, 138.0, 178.0)
+                c_mid = (58.0, 92.0, 148.0)
+                c_deep = (34.0, 58.0, 106.0)
+                c_ink = (24.0, 36.0, 68.0)
+                t_b = b_clamp
+                if t_b < 0.24:
+                    col_blue = _mix(c_water, c_pale, t_b / 0.24)
+                elif t_b < 0.52:
+                    col_blue = _mix(c_pale, c_mid, (t_b - 0.24) / 0.28)
+                elif t_b < 0.80:
+                    col_blue = _mix(c_mid, c_deep, (t_b - 0.52) / 0.28)
+                else:
+                    col_blue = _mix(c_deep, c_ink, min(1.0, (t_b - 0.80) / 0.20))
+
+                # Slight modulation by diffuse noise for non-uniform brush loading
+                col_blue = _mix(col_blue, (col_blue[0]*0.88, col_blue[1]*0.90, col_blue[2]*0.92), max(0.0, (0.55 - diff)) * 0.5)
+
+                # Natural hematite "iron rust" specks (铁锈斑): small soft dark-brown clusters inside heavy cobalt areas
+                rust_cell = diff_noise.sample(u_b * 320.0 + 17.0, vh_b * 320.0 + 9.0, 320.0)
+                rust_soft = diff_noise.fbm(u_b * 60.0, vh_b * 60.0, 60.0, 2)
+                if b_clamp > 0.62 and rust_cell > 0.80 and rust_soft > 0.46:
+                    rust_amt = min(1.0, (rust_cell - 0.80) / 0.12) * min(1.0, (b_clamp - 0.62) / 0.20)
+                    col_blue = _mix(col_blue, (50.0, 46.0, 44.0), 0.46 * rust_amt)
+
+                # Alpha blend onto warm glaze ground with soft feathered water rim (晕散水线)
+                mix_t = min(1.0, max(0.0, b_clamp * 1.16 - 0.025))
+                mix_t = mix_t * mix_t * (3.0 - 2.0 * mix_t)
                 bc_r = bc_r * (1.0 - mix_t) + col_blue[0] * mix_t
                 bc_g = bc_g * (1.0 - mix_t) + col_blue[1] * mix_t
                 bc_b = bc_b * (1.0 - mix_t) + col_blue[2] * mix_t
-                height_arr[idx_b] -= b_clamp * 0.008
+                # Cobalt penetrates under glaze (height barely moves, tiny orange-peel glaze ripple instead of embossing)
+                height_arr[idx_b] += (fine_n - 0.5) * 0.006 - b_clamp * 0.0015
+                # Glaze roughness micro-variation (orange-peel micro undulation makes highlights flow like silk)
+                orm_ri = int(max(0, min(255, (0.155 + (fine_n - 0.5) * 0.035 - b_clamp * 0.012) * 255)))
+                orm_buf[idx_b * 3 + 1] = orm_ri
             if not is_foot:
                 # Subtle crazing after diffusion so cracks stay delicate
                 cn = diff_noise.sample(u_b * 46.0 + diff_noise.sample(u_b * 12.0, vh_b * 12.0, 12.0) * 3.0, vh_b * 46.0, 46.0)
