@@ -157,19 +157,33 @@ def mat_det3(m):
 # ---------------------------------------------------------------------------
 
 class Mesh:
-    """A triangle soup: vertex list plus zero-indexed triangles."""
+    """A triangle soup: vertex list plus zero-indexed triangles.
 
-    __slots__ = ("verts", "tris")
+    Optional ``face_materials`` holds one material key (or ``None``) per
+    triangle, enabling multi-material parts without breaking the classic
+    two-argument ``Mesh(verts, tris)`` contract.
+    """
 
-    def __init__(self, verts=None, tris=None):
+    __slots__ = ("verts", "tris", "face_materials")
+
+    def __init__(self, verts=None, tris=None, face_materials=None):
         self.verts = list(verts or [])
         self.tris = [tuple(int(i) for i in t) for t in (tris or [])]
+        self.face_materials = list(face_materials) if face_materials is not None else None
 
     # -- composition -------------------------------------------------------
     def add(self, other):
         off = len(self.verts)
         self.verts.extend(other.verts)
         self.tris.extend((a + off, b + off, c + off) for (a, b, c) in other.tris)
+        fm_self = self.face_materials
+        fm_other = getattr(other, "face_materials", None)
+        if fm_self is None and fm_other is None:
+            pass
+        else:
+            a_list = list(fm_self) if fm_self is not None else [None] * (len(self.tris) - len(other.tris))
+            b_list = list(fm_other) if fm_other is not None else [None] * len(other.tris)
+            self.face_materials = a_list + b_list
         return self
 
     def transform(self, m):

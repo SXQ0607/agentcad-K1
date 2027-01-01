@@ -99,6 +99,83 @@ SPECS = {
                          "center": "[x,y] or [x,y,z] (circular)", "start": "degrees (default 0)",
                          "sweep": "degrees (default 360)", "closed": "bool (default true)"},
         },
+        "ellipsoid": {
+            "desc": "Smooth ellipsoid centred on origin. radii = [rx, ry, rz] in document units.",
+            "required": ["radii"],
+            "optional": {"segments": "int (default 32)", "rings": "int (default 16)"},
+        },
+        "capsule": {
+            "desc": "Capsule along Z centred on origin; total height = length + 2*radius.",
+            "required": ["radius", "length"],
+            "optional": {"segments": "int (default 32)", "rings": "int (default 8)"},
+        },
+        "sweep": {
+            "desc": "Sweep a round, elliptical or custom 2D profile along a 3D Catmull-Rom spline path with taper, twist and parallel-transport frames.",
+            "required": ["path"],
+            "optional": {"radius": "number (default 10, ignored when profile given)",
+                         "sides": "int >=3 (circle segments, default 24)",
+                         "steps": "int (samples per spline segment, default 10)",
+                         "taper": "[start_scale, end_scale] (default [1,1], 0 makes a sharp pole tip)",
+                         "twist": "degrees over total path length (default 0)",
+                         "ellipse": "[u_scale, v_scale] elliptical cross-section ratio",
+                         "profile": "[[u, v]...] custom 2D cross-section (radius ignored)",
+                         "closed": "bool (close path loop into a torus-like ring, default false)",
+                         "cap": "bool (cap open ends, default true)",
+                         "curve": "catmull | linear (default catmull)",
+                         "radius_keys": "[[s_frac, scale]...] non-uniform cross-section scale curve along path (overrides taper)",
+                         "ellipse_keys": "[[s_frac, eu, ev]...] varying elliptical ratio along path",
+                         "scales": "object {rows, cols, height, belly_half_deg, belly_depth, engraved, groove_width, belly_rings, start_frac, end_frac}"},
+        },
+        "blade": {
+            "desc": "Analytic sculptural blade/crest/ear/spur mesh with crisp knife edges (lens, diamond, round, flat profiles, absolute mm width/thickness curves, concave cup).",
+            "required": ["path"],
+            "optional": {"width": "number mm (default 10)",
+                         "thickness": "number mm (default 2)",
+                         "normal": "[nx, ny, nz] blade thin-direction face normal (default [0,1,0])",
+                         "profile": "lens | diamond | round | flat (default lens)",
+                         "width_keys": "[[s_frac, width_mm]...] absolute width profile (0 width makes a closed pole tip)",
+                         "thickness_keys": "[[s_frac, thickness_mm]...] absolute thickness profile",
+                         "cup": "number mm concave bow of edges (default 0)",
+                         "sides": "int >=4 cross-section segments (default 16)",
+                         "steps": "int >=1 samples per spline segment (default 8)",
+                         "twist": "degrees total twist (default 0)"},
+        },
+        "sculpt_loft": {
+            "desc": "Parametric sculptural cross-section loft with superellipse profiles and local Gaussian/ridge relief (bumps) on one continuous watertight skin.",
+            "required": ["path", "sections"],
+            "optional": {"sections": "[[s_frac, half_w_mm, half_h_mm, off_u?, off_v?]...] cross-section dimensions (s_frac in 0..1)" ,
+                         "sides": "int 12..128 cross-section samples (default 64)",
+                         "steps": "int >=2 spline samples per segment (default 10)",
+                         "curve": "catmull | linear (default catmull)",
+                         "exp_keys": "[[s_frac, n] or [s_frac, n_top, n_bot]...] superellipse exponent (2=ellipse, >2 flatter planes)",
+                         "bumps": "[[s_c, theta_deg, amp_mm, sigma_s, sigma_theta_rad] or [s0, theta_deg, amp_mm, ramp_s, sigma_theta_rad, s1]...] local relief carving",
+                         "cap_start": "round | pole | flat (default round)",
+                         "cap_end": "round | pole | flat (default pole)", "strokes": "list of {pts:[[x,z],...], amp:float, width:float, taper:float?, side_max:float?, side_fade:float?} millimeter XZ-plane relief strokes symmetric on both flanks"},
+        },
+        "profile_loft": {
+            "desc": "Loft arbitrary custom non-convex 2D profile contours (lips, mouth clefts, concave cross-sections) along a 3D path as ONE continuous watertight skin.",
+            "required": ["path", "profiles"],
+            "optional": {"profiles": "K profile lists of [u,v] local contour points (same count M>=4 per row as path length)",
+                         "sides": "int 16..128 (default 96)",
+                         "steps": "int >=2 samples per path segment (default 10)",
+                         "curve": "catmull | linear",
+                         "bumps": "list of 5- or 6-number relief items [s_c, theta_deg, amp_mm, sigma_s, sigma_theta_rad]",
+                         "cap_start": "round | pole | flat (default round)",
+                         "cap_end": "round | pole | flat (default pole)"},
+        },
+        "subdivide": {
+            "desc": "Smooth a referenced triangle mesh with Loop subdivision (organic rounding; inherits child face materials).",
+            "required": ["target"],
+            "optional": {"iterations": "int 1..3 (default 1, hard max 4)"},
+        },
+        "smooth_fuse": {
+            "desc": "Fuse analytic SDF volumes with smooth blend radii into one seamless watertight organic mesh (Marching Tetrahedra). Each element: {shape: sphere|ellipsoid|capsule|box|torus|halfspace, pos:[x,y,z], rotate:[rx,ry,rz], radius?, radii?, length?, size?, tube?, round?, normal?: [nx,ny,nz] (for halfspace subtract: direction to remove, alternatively use rotate local +Z), size?: [sx,sy,sz] optional local clip box for halfspace to only cut bounded area, op: union|subtract (default union), blend: number (override smooth k)}.",
+            "required": ["elements"],
+            "optional": {"smooth": "number (default smooth-union blend radius in document units, default 8)",
+                         "resolution": "int 12..120 grid cells on longest axis (default 40)",
+                         "noise": "object {amp, freq, octaves, ridge, seed} domain fractal/ridged rock-carving SDF displacement in mm",
+                         "relax": "int 0..12 volume-preserving Taubin smoothing passes after Marching Tetrahedra (default 0)"},
+        },
     },
     "ecad": {
         "device": {
@@ -201,6 +278,14 @@ SPECS = {
     },
 }
 
+# Every solid object may carry an optional PBR material (id from document.materials
+# or an inline material dict). Sub-containers inherit child materials when omitted.
+_MAT_FIELD_DOC = ("material id in document.materials, or inline {color, roughness, "
+                  "metallic, emissive, opacity, double_sided, texture} object")
+for _solid_spec in SPECS["solid"].values():
+    _solid_spec["optional"]["material"] = _MAT_FIELD_DOC
+del _solid_spec
+
 #: keys allowed inside the optional document-level ``spec`` block
 SPEC_KEYS = ("bbox", "bbox_tol", "volume", "volume_tol", "min_thickness")
 
@@ -219,11 +304,13 @@ class Document:
         self.objects = []
         self.layers = []
         self.blocks = {}
+        self.materials = {}
         self._by_id = {}
         self._validate_header()
         self._index()
         self.check_unknown_fields(SPECS.get(self.kind or "", {}))
         self.check_spec()
+        self._validate_materials()
 
     # -- public ------------------------------------------------------------
     @property
@@ -287,6 +374,48 @@ class Document:
             self.report.error("DOC.OBJECTS_MISSING", "objects must be a list",
                               hint='[{"id": "plate", "type": "extrude", ...}]')
             self.objects = []
+        mats = raw.get("materials")
+        if isinstance(mats, dict):
+            self.materials = mats
+
+    def _validate_materials(self):
+        from .materials import validate_material
+        raw = self.raw
+        if "materials" in raw and raw["materials"] is not None:
+            if not isinstance(raw["materials"], dict):
+                self.report.error("MAT.FIELD_TYPE", "document.materials must be an object of id -> material",
+                                  field="materials")
+            else:
+                for mk, mdef in raw["materials"].items():
+                    if not isinstance(mk, str) or not mk:
+                        self.report.error("MAT.FIELD_TYPE", "material keys must be non-empty strings",
+                                          field="materials")
+                    else:
+                        validate_material(self.report, mdef, "materials.%s" % mk)
+        if self.kind != "solid":
+            for obj in self.objects:
+                if "material" in obj:
+                    self.report.error("MAT.FIELD_TYPE", "material is only supported on solid objects",
+                                      obj=obj.get("id"), field="material")
+            return
+        known_ids = sorted(k for k in self.materials if isinstance(k, str))
+        for obj in self.objects:
+            if "material" not in obj:
+                continue
+            m = obj.get("material")
+            oid = obj.get("id")
+            if isinstance(m, str):
+                if m not in self.materials:
+                    self.report.error("MAT.REF_UNKNOWN",
+                                      "%s.material references unknown material id %r" % (oid, m),
+                                      obj=oid, field="material",
+                                      hint="declared materials: %s" % ", ".join(known_ids[:30]))
+            elif isinstance(m, dict):
+                validate_material(self.report, m, "%s.material" % oid)
+            else:
+                self.report.error("MAT.FIELD_TYPE",
+                                  "%s.material must be a material id string or material object" % oid,
+                                  obj=oid, field="material")
 
     # -- objects -----------------------------------------------------------
     def _index(self):
@@ -404,7 +533,7 @@ class Document:
         """Ids this object depends on."""
         type_name = obj.get("type")
         out = []
-        if type_name in ("transform", "round"):
+        if type_name in ("transform", "round", "subdivide"):
             if obj.get("target"):
                 out.append(obj["target"])
         elif type_name in ("union", "boolean"):
@@ -540,6 +669,7 @@ def document_schema(strict=False):
         "objects": {"type": "array"},
         "layers": {"type": "array"},
         "blocks": {"type": "object"},
+        "materials": {"type": "object"},
         "meta": {"type": "object"},
         "spec": {
             "type": "object",
@@ -582,21 +712,25 @@ def document_schema(strict=False):
 def describe():
     """Machine-readable capability listing: kinds, types, fields, codes."""
     from .diagnostics import CODES
+    from .materials import MATERIAL_DOC
     return {
         "schema": SCHEMA,
         "product": "k1cad",
         "kinds": {k: SPECS[k] for k in KINDS},
+        "materials": MATERIAL_DOC,
+        "material_rules": "Declare named materials under document.materials; reference by id via object.material or pass an inline material object. Union/transform/pattern/subdivide inherit child materials unless they declare their own material. Export --formats glb to get multi-material PBR + embedded PNG textures in one standard file.",
         "reference_rules": {
             "solid": {
                 "transform.target": "any solid type",
                 "union.parts": "any solid type",
+                "subdivide.target": "any solid type",
             },
             "ecad": {"wire.from/to": "deviceId.pinId"},
             "draft": {"layer": "id declared in document.layers"},
         },
         "units": sorted(FACTORS),
         "outputs": {
-            "solid": ["stl", "obj", "step"],
+            "solid": ["stl", "obj", "glb", "step"],
             "ecad": ["svg", "netlist.json", "bom.csv", "connections.csv"],
             "draft": ["dxf", "svg", "bounds.json"],
         },

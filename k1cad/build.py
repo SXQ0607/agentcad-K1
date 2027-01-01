@@ -21,7 +21,7 @@ BUILDERS = {
 }
 
 DEFAULT_FORMATS = {
-    "solid": ("stl", "obj"),
+    "solid": ("stl", "obj", "glb"),
     "ecad": ("svg", "netlist", "bom", "connections"),
     "draft": ("dxf", "svg", "bounds"),
 }
