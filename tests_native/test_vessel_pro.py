@@ -14,7 +14,7 @@ from k1cad.materials import all_material_defs
 from k1cad.procedural_pbr import PRESETS
 from k1cad.templates_vessels import build_vessel, list_vessel_templates, VESSEL_TEMPLATES
 
-NEW_TEMPLATES = ["li_censer", "tripod_ding", "gui_censer", "zun_gu", "dan_ping"]
+NEW_TEMPLATES = ["li_censer", "tripod_ding", "gui_censer", "zun_gu", "dan_ping", "xiang_lian", "guaner_ping"]
 
 
 class TestProVesselTemplates(unittest.TestCase):
@@ -65,6 +65,29 @@ class TestProVesselTemplates(unittest.TestCase):
             self.assertAlmostEqual(min(zs), 0.3, places=3)
             self.assertEqual(round(lg["path"][-1][0], 3), round(lg["path"][-2][0], 3))
             self.assertEqual(round(lg["path"][-1][1], 3), round(lg["path"][-2][1], 3))
+
+    def test_xiang_lian_and_guaner_ping_proportion_gates(self):
+        # xiang_lian: 3 hoof legs vertical landing at z=0.3, domed lid present
+        s1 = build_vessel("xiang_lian", {"leg_ratio": 9.0, "belly_ratio": -5})
+        legs = [o for o in s1["objects"] if "_leg_" in o["id"]]
+        self.assertEqual(len(legs), 3)
+        for lg in legs:
+            self.assertAlmostEqual(lg["path"][-1][2], 0.3, places=3)
+            self.assertAlmostEqual(lg["path"][-1][0], lg["path"][-2][0], places=3)
+        self.assertTrue(any(o["id"].endswith("_lid") for o in s1["objects"]))
+
+        # guaner_ping: 2 positioned tube ears; ear top below mouth z_top; belly lower curve convex (not straight cone)
+        s2 = build_vessel("guaner_ping", {})
+        ear_pos = [o for o in s2["objects"] if "_ear_" in o["id"] and o.get("type") == "transform"]
+        self.assertEqual(len(ear_pos), 2)
+        body = next(o for o in s2["objects"] if o["id"].endswith("_body"))
+        zs_max = max(pt[1] for pt in body["profile"])
+        ear_top = max(ep["translate"][2] for ep in ear_pos) + max(pt[1] for o in s2["objects"] if o["id"].endswith("_ear_0") for pt in o["profile"])
+        self.assertLess(ear_top, zs_max, "Guan-er tube ears must sit below mouth rim")
+        # Lower belly convexity: at 0.12H and 0.23H radius increments shrink toward belly peak (no straight cone)
+        prof_map = [(pt[1], pt[0]) for pt in body["profile"] if pt[0] > 0]
+        r_at = lambda zq: max((pt for pt in prof_map if abs(pt[0] - zq) < 2.5), key=lambda t: -abs(t[0] - zq), default=(0, 0))[1]
+        self.assertGreater(r_at(250 * 0.23), r_at(250 * 0.11))
 
     def test_new_pbr_presets_produce_valid_pbr_sets(self):
         for kind in ("celadon_glaze", "ge_crackle", "gilt_patina"):

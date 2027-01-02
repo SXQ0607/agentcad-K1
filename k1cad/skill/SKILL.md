@@ -312,15 +312,17 @@ Pure stdlib, zero third-party runtime dependencies. Strict `Document(raw, strict
 - `ge_crackle`：哥窑金丝铁线开片（温润米灰釉底 `#E2DDCC` + 铁褐大开片 + 区域分布黄褐金丝细开片，非均匀机械网格）。釉色可选 `color2` 覆盖。
 - `gilt_patina`：温润水银古鎏金包浆（低对比宽渐变暗金与暖铜褐氧化、抑制大块黑褐补丁与绿斑「迷彩感」，OR M 金属度与粗糙度连续过渡）。`gilt_bronze` 旧材质保留兼容，追求器物沉稳审美优先用 `gilt_patina`。
 
-### 2. 新增 5 个比例门禁古器物模板（`build_vessel` / `list_vessel_templates` 统一调用）
+### 2. 官方比例门禁古器物模板（现有 7 个，`build_vessel` / `list_vessel_templates` 统一调用）
 Python 调用：`spec = build_vessel("li_censer", {"height_mm": 195, "finish": "gilt_patina"}, out_name="my_censer")`
 | 模板名 | 器型特征与内置审美门禁 | 主要语义参数（越界自动钳制） | 默认 finish |
 |---|---|---|---|
 | `li_censer` | 宋式鬲式三乳足双耳炉：平折沿方唇口（非漏斗）、下段垂鼓腹带一体弦纹、三矮胖乳足（足露出比钳制 ≤0.28H，乳足半径/腹径固定饱满）、两宽厚立耳左右对称，足端精确落地 z=0.3 | `height_mm`(140..260)、`belly_ratio`、`leg_ratio`、`ear_ratio`、`fold_ratio`、`wall_mm`、`finish` | `gilt_patina` |
 | `tripod_ding` | 商周圆腹青铜鼎/三足鼎式炉：深圆腹、粗壮微收柱足（足径/腹径门禁 ≥0.15，杜绝细腿）、厚立耳、口下弦纹，足端落地 z=0.3 | `height_mm`(150..280)、`belly_ratio`、`leg_ratio`、`ear_ratio`、`leg_thick_ratio`、`finish` | `gilt_patina` |
 | `gui_censer` | 簋式双耳带珥圈足炉：撇口鼓腹、高窄腰圈足外撇足缘、S 形双耳带饱满下垂珥，圈足底 z=0.3 | `height_mm`(160..290)、`belly_ratio`、`mouth_ratio`、`foot_ratio`、`ear_ratio`、`finish` | `celadon` |
-| `zun_gu` | 青铜花觚：大喇叭口、纤细鼓节中腰（口半径/腰半径 ≥2.4 门禁，不塌成水杯）、高撇圈足，底 z=0.3 | `height_mm`(190..320)、`mouth_ratio`、`waist_ratio`、`foot_ratio`、`finish` | `gilt_patina` |
+| `zun_gu` | 青铜花觚：大喇叭口、光素细腰一道鼓节（口半径/腰半径 ≥2.4 门禁）、高撇圈足，底 z=0.3 | `height_mm`(190..320)、`mouth_ratio`、`waist_ratio`、`foot_ratio`、`finish` | `gilt_patina` |
 | `dan_ping` | 宋式胆式瓶：极低垂胆腹（峰在 0.275H）一体渐收修长锥颈、小唇口（口/腹比钳制 0.30..0.42），底 z=0.3 | `height_mm`(220..340)、`belly_ratio`、`mouth_ratio`、`foot_ratio`、`finish` | `celadon` |
+| `xiang_lian` | 宋式三足香奁盖炉：圆鼓盒身、子母口隆盖一体宝珠钮、外撇三蹄短足（足高钳制 0.14~0.20H）精确落地 z=0.3，盖身扣合不悬空 | `height_mm`(110..160)、`belly_ratio`、`leg_ratio`、`wall_mm`、`finish` | `gilt_patina` |
+| `guaner_ping` | 南宋官窑贯耳瓶：饱满圆弧鼓腹（下腹凸弧非尖锥）、肩/颈双弦纹、颈侧高挺竖管贯耳（管口朝上开口、整段埋根贴颈不悬空不穿内腔） | `height_mm`(210..290)、`belly_ratio`、`mouth_ratio`、`foot_ratio`、`ear_ratio`、`wall_mm`、`finish` | `ge_ware` |
 
 - 统一 `finish` 取值：`"gilt_patina"`（水银古鎏金）| `"celadon"`（龙泉粉青）| `"ge_ware"`（哥窑金丝铁线）| `"qinghua"`（手绘青花）。
 - 力工车间零积分机检直调模板（无需自写草稿 `.py`）：在 `D:\projects\k1_modeling_drafts` 下运行

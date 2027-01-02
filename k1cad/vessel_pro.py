@@ -669,6 +669,182 @@ def dan_ping_spec(params: dict[str, Any] | None = None, name: str = "dan_ping") 
     return _spec(name, mats, objs)
 
 
+# ---------------------------------------------------------------------------
+# 6. Three-legged incense lian censer with domed pearl-knob lid (宋式三足香奁/盖炉)
+# ---------------------------------------------------------------------------
+
+XL_DEFAULTS: dict[str, Any] = {
+    "height_mm": 129.0,
+    "belly_ratio": 0.39,       # body max radius / H
+    "leg_ratio": 0.17,         # short splayed hoof leg height / H (plump, never stick legs)
+    "wall_mm": 4.8,
+    "finish": "gilt_patina",
+}
+
+XL_RANGES = {
+    "height_mm": [110.0, 160.0], "belly_ratio": [0.36, 0.42],
+    "leg_ratio": [0.14, 0.20], "wall_mm": [4.0, 6.0],
+}
+
+# Normalized (fr of max belly Rb, z_frac within body height bh) body profile
+_XL_BODY_N = [
+    (0.36, 0.0), (0.55, 0.012), (0.73, 0.045), (0.87, 0.11),
+    (0.96, 0.20), (1.00, 0.32), (0.99, 0.46), (0.94, 0.58),
+    (0.89, 0.70), (0.875, 0.80), (0.89, 0.90), (0.92, 1.0),
+]
+
+_XL_LID_N = [
+    (0.96, 0.0), (0.95, 0.08), (0.92, 0.16), (0.87, 0.26),
+    (0.79, 0.38), (0.68, 0.50), (0.55, 0.62), (0.41, 0.73),
+    (0.29, 0.82), (0.20, 0.87), (0.145, 0.90),
+    # pearl knob (宝珠钮) smoothly rising from lid shoulder
+    (0.14, 0.915), (0.17, 0.935), (0.21, 0.96), (0.23, 0.985),
+    (0.22, 1.02), (0.18, 1.05), (0.11, 1.075), (0.045, 1.09),
+]
+
+
+def xiang_lian_spec(params: dict[str, Any] | None = None, name: str = "xiang_lian") -> dict[str, Any]:
+    """Three-legged covered incense censer (三足香奁) — proven proportions absorbed from draft batch 3."""
+    p = _params(XL_DEFAULTS, params)
+    H = _clamp(p["height_mm"], *XL_RANGES["height_mm"])
+    Rb = _clamp(p["belly_ratio"], *XL_RANGES["belly_ratio"]) * H
+    leg_h = _clamp(p["leg_ratio"], *XL_RANGES["leg_ratio"]) * H
+    wall = _clamp(p["wall_mm"], *XL_RANGES["wall_mm"])
+
+    z_body = 0.3 + leg_h
+    bh = H * 0.335                       # body height up to mouth rim
+    z_rim = z_body + bh
+
+    ctrl = [(fr * Rb, z_body + fz * bh) for fr, fz in _XL_BODY_N]
+    outer, curve, z_top = _densify_z(ctrl, max(0.8, H / 230.0), z_body)
+    prof = _hollow_close(outer, curve, z_rim, z_body, max(2.0, curve(z_rim) - wall), wall)
+
+    mk, mdef = _finish_mat(str(p["finish"]), seed=53)
+    mats = {mk: mdef}
+    body_id = name + "_body"
+    objs: list[dict] = [{"id": body_id, "type": "revolve", "profile": prof, "segments": 96, "cap": True, "material": mk}]
+    parts = [body_id]
+
+    # Domed lid with pearl finial: inner underside sits snugly over rim (lid skirt overlaps outer lip slightly)
+    z_lid0 = z_rim - H * 0.010
+    lid_h = H - z_lid0
+    lctrl = [(fr * Rb, z_lid0 + fz * lid_h / 1.09 * 1.09) for fr, fz in _XL_LID_N]
+    # Normalize lid highest point to exact H (keep relative pearl-knob shape)
+    z_lid_max = max(z for _, z in lctrl)
+    lctrl = [(r, round(z_lid0 + (z - z_lid0) * (H - z_lid0) / max(1e-3, z_lid_max - z_lid0), 4)) for r, z in lctrl]
+    louter, _, ltop = _densify_z(lctrl, max(0.7, H / 250.0), z_lid0)
+    lid_prof = _dedup([[0.0, round(z_lid0, 3)]] + louter + [[0.0, round(ltop, 3)]])
+    lid_id = name + "_lid"
+    objs.append({"id": lid_id, "type": "revolve", "profile": lid_prof, "segments": 96, "cap": True, "material": mk})
+    parts.append(lid_id)
+
+    # Three short splayed hoof legs landing vertically at exact z = 0.3
+    leg_r = H * 0.058
+    for idx, th_deg in enumerate((90.0, 210.0, 330.0)):
+        th = math.radians(th_deg)
+        ct, st = math.cos(th), math.sin(th)
+        rz = [
+            (Rb * 0.56, z_body + H * 0.045),   # deep root inside solid floor
+            (Rb * 0.66, z_body - H * 0.025),
+            (Rb * 0.71, z_body - leg_h * 0.55),
+            (Rb * 0.72, 0.3 + leg_h * 0.28),
+        ]
+        path = [[round(r * ct, 3), round(r * st, 3), round(z, 3)] for r, z in rz]
+        tx, ty = path[-1][0], path[-1][1]
+        path.append([tx, ty, round(0.3 + leg_h * 0.10, 3)])
+        path.append([tx, ty, 0.3])            # strict vertical tail -> horizontal sole at z=0.3
+        lid_pid = "%s_leg_%d" % (name, idx)
+        objs.append({
+            "id": lid_pid, "type": "sweep", "path": path, "radius": round(leg_r, 3),
+            "radius_keys": [[0.0, 0.92], [0.35, 1.0], [0.66, 0.98], [0.86, 1.06], [1.0, 1.18]],
+            "sides": 26, "steps": 4, "curve": "linear", "cap": True, "material": mk,
+        })
+        parts.append(lid_pid)
+
+    objs.append({"id": name, "type": "union", "parts": parts})
+    return _spec(name, mats, objs)
+
+
+# ---------------------------------------------------------------------------
+# 7. Song guan-er vase (官窑贯耳瓶): plump rounded belly (NO fish-tail cone) + neck-hugging tube handles
+# ---------------------------------------------------------------------------
+
+GE_PING_DEFAULTS: dict[str, Any] = {
+    "height_mm": 250.0,
+    "belly_ratio": 0.225,      # belly max radius / H
+    "mouth_ratio": 0.082,      # mouth outer radius / H
+    "foot_ratio": 0.105,       # foot outer radius / H
+    "ear_ratio": 0.135,        # upright tube ear height / H
+    "wall_mm": 4.2,
+    "finish": "ge_ware",
+}
+
+GE_PING_RANGES = {
+    "height_mm": [210.0, 290.0], "belly_ratio": [0.21, 0.245], "mouth_ratio": [0.07, 0.095],
+    "foot_ratio": [0.09, 0.12], "ear_ratio": [0.11, 0.16], "wall_mm": [3.5, 5.2],
+}
+
+
+def guaner_ping_spec(params: dict[str, Any] | None = None, name: str = "guaner_ping") -> dict[str, Any]:
+    """Guan-er bottle: full rounded belly (curved lower belly, not straight cone) + tall neck tube handles."""
+    p = _params(GE_PING_DEFAULTS, params)
+    H = _clamp(p["height_mm"], *GE_PING_RANGES["height_mm"])
+    Rb = _clamp(p["belly_ratio"], *GE_PING_RANGES["belly_ratio"]) * H
+    Rm = _clamp(p["mouth_ratio"], *GE_PING_RANGES["mouth_ratio"]) * H
+    Rf = _clamp(p["foot_ratio"], *GE_PING_RANGES["foot_ratio"]) * H
+    Rm = max(Rb * 0.30, min(Rb * 0.42, Rm))
+    Rf = max(Rb * 0.38, min(Rb * 0.52, Rf))
+    Rn = Rm * 0.80
+    eh = _clamp(p["ear_ratio"], *GE_PING_RANGES["ear_ratio"]) * H
+    wall = _clamp(p["wall_mm"], *GE_PING_RANGES["wall_mm"])
+
+    # Plump pear-round belly reaching max width around 0.35H, convex curved lower wall (no cone/fishtail)
+    ctrl = [
+        (Rf, 0.3), (Rf * 1.02, 3.0), (Rf * 0.90, H * 0.025),
+        (Rb * 0.42, H * 0.065), (Rb * 0.57, H * 0.105), (Rb * 0.73, H * 0.165),
+        (Rb * 0.88, H * 0.235), (Rb * 0.97, H * 0.295), (Rb * 1.00, H * 0.35),
+        (Rb * 0.995, H * 0.405), (Rb * 0.96, H * 0.46), (Rb * 0.90, H * 0.505),
+        # shoulder bowstring rib (弦纹) and smooth neck shoulder
+        (Rb * 0.93, H * 0.516), (Rb * 0.87, H * 0.530),
+        (Rb * 0.72, H * 0.562), (Rb * 0.52, H * 0.598), (Rn * 1.22, H * 0.635), (Rn, H * 0.675),
+        # neck bowstring rib
+        (Rn * 0.98, H * 0.725), (Rn * 1.11, H * 0.735), (Rn * 1.10, H * 0.744), (Rn * 0.96, H * 0.755),
+        (Rn * 0.95, H * 0.85), (Rn * 1.00, H * 0.94), (Rm * 0.92, H * 0.975), (Rm, H * 1.0),
+    ]
+    outer, curve, z_top = _densify_z(ctrl, max(0.9, H / 260.0), 0.3)
+    prof = _hollow_close(outer, curve, z_top, 0.3, max(2.0, curve(z_top) - wall), wall)
+
+    mk, mdef = _finish_mat(str(p["finish"]), seed=67)
+    mats = {mk: mdef}
+    body_id = name + "_body"
+    objs: list[dict] = [{"id": body_id, "type": "revolve", "profile": prof, "segments": 96, "cap": True, "material": mk}]
+    parts = [body_id]
+
+    # Tall vertical tube ears positioned high on neck (top ~0.045H below mouth rim) and embedded along full height
+    ear_r = Rb * 0.125
+    z_base = z_top - eh - H * 0.045
+    # Minimum neck radius over ear span so the whole tube stays embedded into neck wall (zero gap, zero inner-cavity breach)
+    min_nr = min(curve(z_base + eh * k / 8.0) for k in range(9))
+    x_axis = min_nr + ear_r * 0.62
+    # Tube profile: flat rim opening upward, hollow tube top section, solid base embedded in neck
+    r_in = ear_r * 0.62
+    eprof = [
+        [0.0, 0.0], [ear_r * 0.95, 0.0], [ear_r * 0.97, eh * 0.08],
+        [ear_r, eh * 0.55], [ear_r, eh * 0.94], [ear_r * 0.96, eh],
+        [r_in, eh], [r_in, eh * 0.58], [0.0, eh * 0.55],
+    ]
+    for idx, sx in ((0, 1.0), (1, -1.0)):
+        sid = "%s_ear_%d" % (name, idx)
+        pid = sid + "_pos"
+        objs.append({"id": sid, "type": "revolve", "profile": _dedup(eprof), "segments": 44, "cap": True, "material": mk})
+        objs.append({"id": pid, "type": "transform", "target": sid,
+                     "translate": [round(sx * x_axis, 3), 0.0, round(z_base, 3)]})
+        parts.append(pid)
+
+    objs.append({"id": name, "type": "union", "parts": parts})
+    return _spec(name, mats, objs)
+
+
 PRO_VESSEL_TEMPLATES = {
     "li_censer": {
         "cn_name": "宋式鬲式三乳足双耳炉（平折沿方唇·矮胖乳足·厚立耳）",
@@ -686,13 +862,23 @@ PRO_VESSEL_TEMPLATES = {
         "finishes": list(FINISHES),
     },
     "zun_gu": {
-        "cn_name": "青铜花觚（大喇叭口·纤细鼓节中腰·高撇圈足）",
+        "cn_name": "青铜花觚（大喇叭口·光素细腰·高撇圈足）",
         "builder": zun_gu_spec, "defaults": GU_DEFAULTS, "ranges": GU_RANGES,
         "finishes": list(FINISHES),
     },
     "dan_ping": {
         "cn_name": "宋式胆式瓶（低垂胆腹一体修长锥颈·小唇口）",
         "builder": dan_ping_spec, "defaults": DAN_DEFAULTS, "ranges": DAN_RANGES,
+        "finishes": list(FINISHES),
+    },
+    "xiang_lian": {
+        "cn_name": "宋式三足香奁盖炉（圆鼓盒身·宝珠钮隆盖·外撇三蹄短足）",
+        "builder": xiang_lian_spec, "defaults": XL_DEFAULTS, "ranges": XL_RANGES,
+        "finishes": list(FINISHES),
+    },
+    "guaner_ping": {
+        "cn_name": "南宋官窑贯耳瓶（饱满圆弧鼓腹·双弦纹·颈侧高挺竖管贯耳）",
+        "builder": guaner_ping_spec, "defaults": GE_PING_DEFAULTS, "ranges": GE_PING_RANGES,
         "finishes": list(FINISHES),
     },
 }
