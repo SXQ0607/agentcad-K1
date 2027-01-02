@@ -344,7 +344,7 @@ DING_DEFAULTS: dict[str, Any] = {
     "height_mm": 210.0,
     "belly_ratio": 0.54,       # max belly radius / H (0.48..0.60)
     "leg_ratio": 0.29,         # column leg exposed drop / H (0.23..0.34)
-    "ear_ratio": 0.20,         # upright ear height / H (0.15..0.26)
+    "ear_ratio": 0.165,        # upright ear height / H (0.15..0.26)
     "leg_thick_ratio": 0.175,  # column leg radius / belly radius (0.15..0.21) -> thick legs
     "wall_mm": 5.0,
     "finish": "gilt_patina",
@@ -565,11 +565,11 @@ def zun_gu_spec(params: dict[str, Any] | None = None, name: str = "zun_gu") -> d
     # (3) wide graceful trumpet mouth (0.72H..H)
     ctrl = [
         (Rf, 0.3), (Rf * 1.02, 2.5), (Rf * 0.90, H * 0.04),
-        (Rf * 0.74, H * 0.14), (Rf * 0.58, H * 0.24),
-        (Rw * 1.18, H * 0.31), (Rw * 1.06, H * 0.38), (Rw * 1.00, H * 0.44),
-        (Rw * 1.04, H * 0.49), (Rw * 1.22, H * 0.53), (Rw * 1.20, H * 0.56),  # single clean drum node
-        (Rw * 1.03, H * 0.61), (Rw * 1.00, H * 0.67), (Rw * 1.08, H * 0.72),
-        (Rm * 0.34, H * 0.78), (Rm * 0.62, H * 0.86), (Rm * 0.86, H * 0.94), (Rm, H * 0.998),
+        (Rf * 0.76, H * 0.13), (Rf * 0.62, H * 0.22),
+        (Rw * 1.34, H * 0.28), (Rw * 1.26, H * 0.32), (Rw * 1.12, H * 0.37),  # single clean lower drum band
+        (Rw * 1.04, H * 0.43), (Rw * 1.00, H * 0.51), (Rw * 1.01, H * 0.60),  # long straight clean waist
+        (Rw * 1.08, H * 0.68), (Rw * 1.16, H * 0.73),
+        (Rm * 0.32, H * 0.79), (Rm * 0.60, H * 0.87), (Rm * 0.86, H * 0.95), (Rm, H),
     ]
     # Pure clean monotone outer curve with smooth PCHIP
     step = max(1.5, H / 120.0)
