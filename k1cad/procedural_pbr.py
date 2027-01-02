@@ -1074,26 +1074,28 @@ def render_celadon_glaze(w, h, tex_def):
 def render_ge_crackle(w, h, tex_def):
     """Ge-ware gold-thread and iron-wire crazing glaze (哥窑金丝铁线).
 
-    Fine, irregular, domain-warped natural crack network (not coarse polygon tiles):
-    slender dark iron-wire primary cracks interwoven with dense warm gold-thread
-    secondary cracks across the whole glaze body.
+    Anti-aliased Gaussian crack cross-sections with under-glaze tea stain halo:
+    continuous smooth falloff (no hard pixel-clipped thresholds -> no dashed/zigzag
+    artifacts when camera moves in close) and natural ink-bleed into glaze body.
     """
-    body = _rgb255(tex_def.get("color2") or "#E3DECC")
+    body = _rgb255(tex_def.get("color2") or "#DDD6C2")
     body_lo = [c * 0.92 for c in body]
-    iron_col = _rgb255("#2E2119")
-    gold_col = _rgb255("#A06A2C")
+    iron_col = _rgb255("#33251B")
+    gold_col = _rgb255("#9C682E")
+    halo_col = _rgb255("#B29C7C")
     seed = int(tex_def.get("seed", 53))
     noise = _TileNoise2D(seed)
     dens = max(0.5, min(2.2, float(tex_def.get("scale") or 1.0)))
-    n_major = max(6, min(40, int(round(12.0 * dens))))
-    n_minor = max(14, min(80, int(round(34.0 * dens))))
+    n_major = max(6, min(40, int(round(11.0 * dens))))
+    n_minor = max(12, min(80, int(round(24.0 * dens))))
     s_major = _voronoi_sites(n_major, seed + 11)
     s_minor = _voronoi_sites(n_minor, seed + 29)
     color_buf = bytearray(w * h * 3)
     height_arr = [0.0] * (w * h)
     orm_buf = bytearray(w * h * 3)
-    r0 = float(tex_def.get("roughness_base") or 0.15)
+    r0 = float(tex_def.get("roughness_base") or 0.16)
     m0 = float(tex_def.get("metallic_base") or 0.0)
+    exp = math.exp
     idx = 0
     for y in range(h):
         v = y / float(h)
@@ -1103,21 +1105,29 @@ def render_ge_crackle(w, h, tex_def):
             fine = noise.fbm(u * 110.0, v * 110.0, 110.0, 2)
             c = _mix(body, body_lo, _smooth((band - 0.3) * 1.2))
 
-            # Organic irregular iron-wire cracks (strong domain warp breaks polygon symmetry)
-            uw1 = u * n_major + 0.58 * (noise.fbm(u * 14.0, v * 14.0, 14.0, 3) - 0.5)
-            vw1 = v * n_major + 0.58 * (noise.fbm(u * 14.0 + 4.0, v * 14.0, 14.0, 3) - 0.5)
+            # Organic iron-wire cracks: wide soft stain halo + Gaussian ink core
+            uw1 = u * n_major + 0.52 * (noise.fbm(u * 14.0, v * 14.0, 14.0, 3) - 0.5)
+            vw1 = v * n_major + 0.52 * (noise.fbm(u * 14.0 + 4.0, v * 14.0, 14.0, 3) - 0.5)
             a1, b1 = _voronoi_f1_f2(s_major, uw1, vw1)
-            iron = _smooth((0.020 - (b1 - a1)) / 0.011)
+            d1 = b1 - a1
+            iron_halo = _smooth((0.062 - d1) / 0.040)
+            iron = exp(-((d1 / 0.0135) ** 2))
+            if iron_halo > 0.01:
+                c = _mix(c, halo_col, iron_halo * 0.22)
             if iron > 0.01:
-                c = _mix(c, iron_col, iron * 0.82)
+                c = _mix(c, iron_col, iron * 0.84)
 
-            # Dense interwoven gold-thread network across the whole body (finer hairlines)
-            uw2 = u * n_minor + 0.62 * (noise.fbm(u * 20.0, v * 20.0, 20.0, 3) - 0.5)
-            vw2 = v * n_minor + 0.62 * (noise.fbm(u * 20.0 + 7.0, v * 20.0, 20.0, 3) - 0.5)
+            # Gold-thread hairlines: LOW-frequency domain warp keeps network topology connected
+            uw2 = u * n_minor + 0.55 * (noise.fbm(u * 6.0, v * 6.0, 6.0, 2) - 0.5) + 0.18 * (noise.fbm(u * 12.0 + 3.0, v * 12.0, 12.0, 2) - 0.5)
+            vw2 = v * n_minor + 0.55 * (noise.fbm(u * 6.0 + 7.0, v * 6.0, 6.0, 2) - 0.5) + 0.18 * (noise.fbm(u * 12.0 + 11.0, v * 12.0, 12.0, 2) - 0.5)
             a2, b2 = _voronoi_f1_f2(s_minor, uw2, vw2)
-            gold_line = _smooth((0.026 - (b2 - a2)) / 0.013)
+            d2 = b2 - a2
+            gold_halo = _smooth((0.048 - d2) / 0.030)
+            gold_line = exp(-((d2 / 0.0125) ** 2))
+            if gold_halo > 0.01 and iron < 0.3:
+                c = _mix(c, gold_col, gold_halo * 0.15 * (1.0 - iron * 3.0))
             if gold_line > 0.01:
-                c = _mix(c, gold_col, gold_line * 0.68 * (1.0 - iron * 0.9))
+                c = _mix(c, gold_col, gold_line * 0.78 * (1.0 - iron * 0.95))
 
             for k in range(3):
                 color_buf[idx * 3 + k] = int(max(0, min(255, round(c[k]))))

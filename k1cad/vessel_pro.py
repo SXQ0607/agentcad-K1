@@ -51,11 +51,11 @@ def _finish_mat(finish: str, seed: int = 23) -> tuple[str, dict[str, Any]]:
         }
     if finish == "ge_ware":
         return "ge_crackle", {
-            "color": "#F6F5EE", "metallic": 0.0, "roughness": 0.16,
+            "color": "#F6F5EE", "metallic": 0.0, "roughness": 0.17,
             "texture": {
-                "kind": "ge_crackle", "size": 384, "mapping": "cyl_full",
-                "uv_scale": 1.25, "normal_strength": 0.06, "scale": 1.0,
-                "seed": seed, "color2": "#E2DDCC",
+                "kind": "ge_crackle", "size": 768, "mapping": "cyl_full",
+                "uv_scale": 1.25, "normal_strength": 0.05, "scale": 1.0,
+                "seed": seed, "color2": "#DDD6C2",
             },
         }
     if finish == "qinghua":
