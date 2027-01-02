@@ -36,7 +36,7 @@ MATERIAL_DOC = {
     "opacity": "0.01..1 alpha; <1 switches alphaMode to BLEND (default 1)",
     "double_sided": "bool (default false)",
     "texture": {
-        "kind": "bands | stripes | checker | speckle | qinghua | gilt_bronze | taihu_stone | lacquer_wood",
+        "kind": "bands | stripes | checker | speckle | qinghua | gilt_bronze | taihu_stone | lacquer_wood | fine_gold | fine_silver | gem_crystal | celadon_glaze | ge_crackle | gilt_patina",
         "color2": "second #RRGGBB sRGB color (default derived from color)",
         "scale": "pattern density (bands: number of horizontal bands bottom-to-top; default 6)",
         "size": "int side in pixels 16..1024 or [w, h] (default 64)",
@@ -147,7 +147,8 @@ def validate_material(report, mdef, where="material"):
             kind = tex.get("kind", "bands")
             _VALID_TEX_KINDS = ("bands", "stripes", "checker", "speckle",
                                 "qinghua", "gilt_bronze", "taihu_stone", "lacquer_wood",
-                                "fine_gold", "fine_silver", "gem_crystal")
+                                "fine_gold", "fine_silver", "gem_crystal",
+                                "celadon_glaze", "ge_crackle", "gilt_patina")
             if kind not in _VALID_TEX_KINDS:
                 report.error("MAT.FIELD_RANGE", "%s.texture.kind must be one of %s" % (where, ", ".join(_VALID_TEX_KINDS)),
                              field="kind")

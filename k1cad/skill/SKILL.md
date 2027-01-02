@@ -303,3 +303,27 @@ Pure stdlib, zero third-party runtime dependencies. Strict `Document(raw, strict
   - `tang_gold_cup`：唐风撇口金盏（`fine_gold` 足金三贴图）。参数：`rim_radius_mm`、`height_mm`、`foot_ratio`。
 - 落地后贴地：对根 `mesh` 做 `lo,_=mesh.bounds(); mesh.transform(geom.mat_translate(0,0,0.3-lo[2])); mesh.compact()`，再验 `is_watertight()` 与 `preflight_glb`（比 `preflight_doc` 不易被未位移 transform 母件误报穿地）。
 
+## 高审美重器模板与真釉/鎏金材质扩充（博古产线升级，纯标准库）
+
+> 原则：力工与普通模型**只做语义选择（选模板 + 选 finish + 调 3~6 个语义比例）**，严禁为古器物手搓几十个 `[r,z]` 坐标（否则极易出现细筷子腿、细铁丝耳、漏斗口和迷彩斑块）。
+
+### 1. 新增 3 种原生 PBR 材质（已过 `materials.py` 白名单与 `preflight` 解析，不丢材质）
+- `celadon_glaze`：龙泉粉青/梅子青厚釉（乳浊玉润色阶 + 厚釉聚釉深浅 + 若隐若现极淡茶褐开片，釉面高光玻璃质 roughness≈0.14）。釉色主调传 `color2`（如粉青 `#A4C7B2`），材质 `color` 用近白 `#F6F7F2` 防叠色发暗。`qinghua_yuhuchun` 的 `glaze="celadon_jade"` 已升级为该真釉材质（不再用 `gem_crystal` 玉石冒充）。
+- `ge_crackle`：哥窑金丝铁线开片（温润米灰釉底 `#E2DDCC` + 铁褐大开片 + 区域分布黄褐金丝细开片，非均匀机械网格）。釉色可选 `color2` 覆盖。
+- `gilt_patina`：温润水银古鎏金包浆（低对比宽渐变暗金与暖铜褐氧化、抑制大块黑褐补丁与绿斑「迷彩感」，OR M 金属度与粗糙度连续过渡）。`gilt_bronze` 旧材质保留兼容，追求器物沉稳审美优先用 `gilt_patina`。
+
+### 2. 新增 5 个比例门禁古器物模板（`build_vessel` / `list_vessel_templates` 统一调用）
+Python 调用：`spec = build_vessel("li_censer", {"height_mm": 195, "finish": "gilt_patina"}, out_name="my_censer")`
+| 模板名 | 器型特征与内置审美门禁 | 主要语义参数（越界自动钳制） | 默认 finish |
+|---|---|---|---|
+| `li_censer` | 宋式鬲式三乳足双耳炉：平折沿方唇口（非漏斗）、下段垂鼓腹带一体弦纹、三矮胖乳足（足露出比钳制 ≤0.28H，乳足半径/腹径固定饱满）、两宽厚立耳左右对称，足端精确落地 z=0.3 | `height_mm`(140..260)、`belly_ratio`、`leg_ratio`、`ear_ratio`、`fold_ratio`、`wall_mm`、`finish` | `gilt_patina` |
+| `tripod_ding` | 商周圆腹青铜鼎/三足鼎式炉：深圆腹、粗壮微收柱足（足径/腹径门禁 ≥0.15，杜绝细腿）、厚立耳、口下弦纹，足端落地 z=0.3 | `height_mm`(150..280)、`belly_ratio`、`leg_ratio`、`ear_ratio`、`leg_thick_ratio`、`finish` | `gilt_patina` |
+| `gui_censer` | 簋式双耳带珥圈足炉：撇口鼓腹、高窄腰圈足外撇足缘、S 形双耳带饱满下垂珥，圈足底 z=0.3 | `height_mm`(160..290)、`belly_ratio`、`mouth_ratio`、`foot_ratio`、`ear_ratio`、`finish` | `celadon` |
+| `zun_gu` | 青铜花觚：大喇叭口、纤细鼓节中腰（口半径/腰半径 ≥2.4 门禁，不塌成水杯）、高撇圈足，底 z=0.3 | `height_mm`(190..320)、`mouth_ratio`、`waist_ratio`、`foot_ratio`、`finish` | `gilt_patina` |
+| `dan_ping` | 宋式胆式瓶：极低垂胆腹（峰在 0.275H）一体渐收修长锥颈、小唇口（口/腹比钳制 0.30..0.42），底 z=0.3 | `height_mm`(220..340)、`belly_ratio`、`mouth_ratio`、`foot_ratio`、`finish` | `celadon` |
+
+- 统一 `finish` 取值：`"gilt_patina"`（水银古鎏金）| `"celadon"`（龙泉粉青）| `"ge_ware"`（哥窑金丝铁线）| `"qinghua"`（手绘青花）。
+- 力工车间零积分机检直调模板（无需自写草稿 `.py`）：在 `D:\projects\k1_modeling_drafts` 下运行
+  `python check_model.py --template li_censer --params "{\"finish\":\"celadon\"}" --name <草稿名>`
+  即自动用 K1 官方模板生成 `agentcad/1` spec 并跑 strict 校验、preflight、水密、PBR/AO 烘焙和真实预览图机检。
+

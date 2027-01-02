@@ -973,3 +973,217 @@ def render_gem_crystal(w, h, tex_def):
 PRESETS["fine_gold"] = render_fine_gold
 PRESETS["fine_silver"] = render_fine_silver
 PRESETS["gem_crystal"] = render_gem_crystal
+
+
+# ---------------------------------------------------------------------------
+# 4. High-aesthetic celadon glaze / Ge crackle / refined gilt patina
+# ---------------------------------------------------------------------------
+# Seamless periodic Voronoi crack helper (period N integer lattice wrapping).
+# Used for glaze crazing under a glassy, smooth porcelain surface.
+
+def _voronoi_sites(n_cells, seed):
+    import random
+    rng = random.Random(seed)
+    sites = []
+    for gy in range(n_cells):
+        row = []
+        for gx in range(n_cells):
+            row.append((gx + 0.15 + 0.70 * rng.random(), gy + 0.15 + 0.70 * rng.random()))
+        sites.append(row)
+    return sites
+
+
+def _voronoi_f1_f2(sites, u_w, v_w):
+    n = len(sites)
+    gx = int(math.floor(u_w))
+    gy = int(math.floor(v_w))
+    f1 = 1e9
+    f2 = 1e9
+    for dy in (-1, 0, 1):
+        iy = gy + dy
+        row = sites[iy % n]
+        y_off = (iy // n) * n
+        for dx in (-1, 0, 1):
+            ix = gx + dx
+            sx, sy = row[ix % n]
+            px = sx + (ix // n) * n
+            py = sy + y_off
+            d2 = (u_w - px) ** 2 + (v_w - py) ** 2
+            if d2 < f1:
+                f2 = f1
+                f1 = d2
+            elif d2 < f2:
+                f2 = d2
+    return math.sqrt(f1), math.sqrt(f2)
+
+
+def render_celadon_glaze(w, h, tex_def):
+    """Longquan powder-green / plum-green thick glaze (龙泉粉青厚釉).
+
+    Glaze main hue comes from ``color2`` (default #A6C9B4) so material ``color``
+    can stay near-white (#F6F7F2) and avoid double tinting baseColorFactor.
+    Has milky jade-like glaze body variation, subtle pooling, whisper-light
+    underglaze crazing and glassy low roughness.
+    """
+    c_mid = _rgb255(tex_def.get("color2") or "#A6C9B4")
+    c_hi = _mix(c_mid, [246.0, 248.0, 242.0], 0.44)   # thin-glaze rim brightness (body showing through)
+    c_lo = [c * 0.80 for c in c_mid]                   # pooled thick glaze depth
+    crack_col = _rgb255("#78664E")
+    noise = _TileNoise2D(int(tex_def.get("seed", 41)))
+    dens = max(0.4, min(2.5, float(tex_def.get("scale") or 1.0)))
+    n_cells = max(5, min(40, int(round(10.0 * dens))))
+    sites = _voronoi_sites(n_cells, int(tex_def.get("seed", 41)) + 17)
+    color_buf = bytearray(w * h * 3)
+    height_arr = [0.0] * (w * h)
+    orm_buf = bytearray(w * h * 3)
+    r0 = float(tex_def.get("roughness_base") or 0.14)
+    m0 = float(tex_def.get("metallic_base") or 0.0)
+    idx = 0
+    for y in range(h):
+        v = y / float(h)
+        for x in range(w):
+            u = x / float(w)
+            # Periodic in U (period integer * frequency in u domain)
+            band = noise.fbm(u * 6.0, v * 5.0, 6.0, 3)
+            pool = noise.fbm(u * 18.0, v * 14.0, 18.0, 2)
+            fine = noise.fbm(u * 96.0, v * 96.0, 96.0, 2)
+            t_pool = _smooth((band - 0.24) * 1.65)
+            c = _mix(c_hi, c_mid, 0.45 + 0.55 * t_pool)
+            if pool > 0.56:
+                c = _mix(c, c_lo, min(0.35, (pool - 0.56) * 0.85))
+
+            # Domain-warped periodic crazing (gentle, under-glaze, low contrast)
+            uw = u * n_cells + 0.22 * (noise.fbm(u * 10.0, v * 10.0, 10.0, 2) - 0.5)
+            vw = v * n_cells + 0.22 * (noise.fbm(u * 10.0 + 5.0, v * 10.0, 10.0, 2) - 0.5)
+            d1, d2 = _voronoi_f1_f2(sites, uw, vw)
+            edge = d2 - d1
+            crack = _smooth((0.036 - edge) / 0.020)
+            if crack > 0.01:
+                c = _mix(c, crack_col, crack * 0.24)   # whisper-light tea-brown line, never black net
+
+            for k in range(3):
+                color_buf[idx * 3 + k] = int(max(0, min(255, round(c[k]))))
+            height_arr[idx] = 0.010 * (fine - 0.5) + 0.014 * (band - 0.5) - crack * 0.004
+            orm_buf[idx * 3] = 255
+            orm_buf[idx * 3 + 1] = int(max(0.0, min(1.0, r0 + (0.55 - band) * 0.07)) * 255)
+            orm_buf[idx * 3 + 2] = int(max(0.0, min(1.0, m0)) * 255)
+            idx += 1
+    return _pack_outputs(w, h, color_buf, height_arr, orm_buf, float(tex_def.get("normal_strength", 0.05)))
+
+
+def render_ge_crackle(w, h, tex_def):
+    """Ge-ware gold-thread and iron-wire crazing glaze (哥窑金丝铁线).
+
+    Fine, irregular, domain-warped natural crack network (not coarse polygon tiles):
+    slender dark iron-wire primary cracks interwoven with dense warm gold-thread
+    secondary cracks across the whole glaze body.
+    """
+    body = _rgb255(tex_def.get("color2") or "#E3DECC")
+    body_lo = [c * 0.92 for c in body]
+    iron_col = _rgb255("#2E2119")
+    gold_col = _rgb255("#A06A2C")
+    seed = int(tex_def.get("seed", 53))
+    noise = _TileNoise2D(seed)
+    dens = max(0.5, min(2.2, float(tex_def.get("scale") or 1.0)))
+    n_major = max(6, min(40, int(round(12.0 * dens))))
+    n_minor = max(14, min(80, int(round(34.0 * dens))))
+    s_major = _voronoi_sites(n_major, seed + 11)
+    s_minor = _voronoi_sites(n_minor, seed + 29)
+    color_buf = bytearray(w * h * 3)
+    height_arr = [0.0] * (w * h)
+    orm_buf = bytearray(w * h * 3)
+    r0 = float(tex_def.get("roughness_base") or 0.15)
+    m0 = float(tex_def.get("metallic_base") or 0.0)
+    idx = 0
+    for y in range(h):
+        v = y / float(h)
+        for x in range(w):
+            u = x / float(w)
+            band = noise.fbm(u * 6.0, v * 6.0, 6.0, 3)
+            fine = noise.fbm(u * 110.0, v * 110.0, 110.0, 2)
+            c = _mix(body, body_lo, _smooth((band - 0.3) * 1.2))
+
+            # Organic irregular iron-wire cracks (strong domain warp breaks polygon symmetry)
+            uw1 = u * n_major + 0.58 * (noise.fbm(u * 14.0, v * 14.0, 14.0, 3) - 0.5)
+            vw1 = v * n_major + 0.58 * (noise.fbm(u * 14.0 + 4.0, v * 14.0, 14.0, 3) - 0.5)
+            a1, b1 = _voronoi_f1_f2(s_major, uw1, vw1)
+            iron = _smooth((0.020 - (b1 - a1)) / 0.011)
+            if iron > 0.01:
+                c = _mix(c, iron_col, iron * 0.82)
+
+            # Dense interwoven gold-thread network across the whole body (finer hairlines)
+            uw2 = u * n_minor + 0.62 * (noise.fbm(u * 20.0, v * 20.0, 20.0, 3) - 0.5)
+            vw2 = v * n_minor + 0.62 * (noise.fbm(u * 20.0 + 7.0, v * 20.0, 20.0, 3) - 0.5)
+            a2, b2 = _voronoi_f1_f2(s_minor, uw2, vw2)
+            gold_line = _smooth((0.026 - (b2 - a2)) / 0.013)
+            if gold_line > 0.01:
+                c = _mix(c, gold_col, gold_line * 0.68 * (1.0 - iron * 0.9))
+
+            for k in range(3):
+                color_buf[idx * 3 + k] = int(max(0, min(255, round(c[k]))))
+            height_arr[idx] = 0.006 * (fine - 0.5) - iron * 0.010 - gold_line * 0.004
+            orm_buf[idx * 3] = 255
+            orm_buf[idx * 3 + 1] = int(max(0.0, min(1.0, r0 + (band - 0.5) * 0.03)) * 255)
+            orm_buf[idx * 3 + 2] = int(max(0.0, min(1.0, m0)) * 255)
+            idx += 1
+    return _pack_outputs(w, h, color_buf, height_arr, orm_buf, float(tex_def.get("normal_strength", 0.06)))
+
+
+def render_gilt_patina(w, h, tex_def):
+    """Refined low-contrast mercury-gilt patina (温润水银古鎏金包浆).
+
+    Fixes the 'camouflage blotch' look: wide soft gradients instead of hard
+    dark-blotch thresholds, warm copper-brown oxidation instead of near-black
+    patches, subdued museum gold hue, and silky cast-gold micro-surface.
+    """
+    gold_hi = _rgb255(tex_def.get("gold_hi", "#E4CA8C"))
+    gold_mid = _rgb255(tex_def.get("gold_mid", "#C7A563"))
+    gold_deep = _rgb255(tex_def.get("gold_deep", "#A78550"))
+    copper_brown = _rgb255("#7B5F3E")
+    warm_umber = _rgb255("#604B32")
+    verdigris = _rgb255("#7A826A")
+
+    noise = _TileNoise2D(int(tex_def.get("seed", 23)))
+    color_buf = bytearray(w * h * 3)
+    height_arr = [0.0] * (w * h)
+    orm_buf = bytearray(w * h * 3)
+    idx = 0
+    for y in range(h):
+        v = y / float(h)
+        for x in range(w):
+            u = x / float(w)
+            n1 = noise.fbm(u * 5.0, v * 5.0, 5.0, 4)     # soft broad gilt clouds (U periodic)
+            n2 = noise.fbm(u * 20.0, v * 20.0, 20.0, 3)   # medium mottling
+            fine = noise.fbm(u * 120.0, v * 120.0, 120.0, 2)
+            ground = 0.62 * n1 + 0.38 * n2
+            c = _mix(gold_deep, gold_mid, _smooth((ground - 0.22) * 1.85))
+            c = _mix(c, gold_hi, _smooth((ground - 0.48) * 1.7) * 0.75)
+
+            # Wide-band, low-contrast oxidation (no sharp black or dark camouflage patches)
+            patina_raw = 0.68 * n1 + 0.32 * n2
+            patina_t = _smooth((patina_raw - 0.40) / 0.34)
+            if patina_t > 0.01:
+                ox_col = _mix(copper_brown, warm_umber, _smooth((n2 - 0.35) * 1.8))
+                c = _mix(c, ox_col, patina_t * 0.58)
+
+            # Pinpoint micro-oxidation only (sub-0.5% area, reads as grain not green blotches)
+            verd = _smooth((fine - 0.88) / 0.08) * max(0.0, (patina_raw - 0.60) * 3.0)
+            if verd > 0.02:
+                c = _mix(c, verdigris, min(0.20, verd))
+
+            color_buf[idx * 3] = int(max(0, min(255, c[0])))
+            color_buf[idx * 3 + 1] = int(max(0, min(255, c[1])))
+            color_buf[idx * 3 + 2] = int(max(0, min(255, c[2])))
+            height_arr[idx] = 0.014 * (n2 - 0.5) + 0.010 * (fine - 0.5)
+            rough = 0.24 + patina_t * 0.24 + (fine - 0.5) * 0.04
+            metal = 0.90 - patina_t * 0.36
+            orm_buf[idx * 3] = 255
+            orm_buf[idx * 3 + 1] = int(max(0.0, min(1.0, rough)) * 255)
+            orm_buf[idx * 3 + 2] = int(max(0.0, min(1.0, metal)) * 255)
+            idx += 1
+    return _pack_outputs(w, h, color_buf, height_arr, orm_buf, float(tex_def.get("normal_strength", 0.22)))
+
+
+PRESETS["celadon_glaze"] = render_celadon_glaze
+PRESETS["ge_crackle"] = render_ge_crackle
+PRESETS["gilt_patina"] = render_gilt_patina

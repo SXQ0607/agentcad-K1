@@ -86,10 +86,16 @@ def _close_hollow_vessel(outer: list[list[float]], curve, z_max: float, rim_oute
 
 def _glaze_mat(glaze: str, uv_scale: float = 1.35, roughness: float = 0.20, seed: int = 19) -> tuple[str, dict]:
     if glaze == "celadon_jade":
-        # 龙泉青瓷/粉青釉（无贴图纯色 PBR 也行，但为保持入库三贴图标准，复用 gem_crystal 平滑瓷感+淡青色）
-        return "glaze", {"color": "#BFD8C7", "metallic": 0.0, "roughness": 0.16,
-                         "texture": {"kind": "gem_crystal", "size": 256, "mapping": "cyl_full",
-                                     "uv_scale": uv_scale, "normal_strength": 0.03, "seed": seed, "color2": "#9CC3AE"}}
+        # True Longquan celadon thick glaze (龙泉粉青厚釉 + 乳浊玉润 + 极淡开片), replaces gem_crystal stand-in
+        return "celadon", {"color": "#F6F7F2", "metallic": 0.0, "roughness": 0.14,
+                           "texture": {"kind": "celadon_glaze", "size": 384, "mapping": "cyl_full",
+                                       "uv_scale": uv_scale, "normal_strength": 0.05, "scale": 1.15,
+                                       "seed": seed, "color2": "#A4C7B2"}}
+    if glaze == "ge_ware":
+        return "ge_ware", {"color": "#F6F5EE", "metallic": 0.0, "roughness": 0.16,
+                           "texture": {"kind": "ge_crackle", "size": 384, "mapping": "cyl_full",
+                                       "uv_scale": uv_scale, "normal_strength": 0.06, "scale": 1.0,
+                                       "seed": seed, "color2": "#E2DDCC"}}
     return "qinghua", {"color": "#F7F5EE", "metallic": 0.02, "roughness": roughness,
                        "texture": {"kind": "qinghua", "size": 512, "mapping": "cyl_full", "uv_scale": uv_scale,
                                    "normal_strength": 0.16, "seed": seed, "color2": "#2B5C97", "scale": 7}}
@@ -291,8 +297,18 @@ def build_vessel(name: str, params: dict[str, Any] | None = None, out_name: str 
     return VESSEL_TEMPLATES[name]["builder"](params, name=obj_id)
 
 
+# Register high-aesthetic ritual bronze & Song ceramic templates (proportion-gated)
+from .vessel_pro import PRO_VESSEL_TEMPLATES, FINISHES  # noqa: E402
+
+for _k, _v in PRO_VESSEL_TEMPLATES.items():
+    VESSEL_TEMPLATES[_k] = _v
+
+
 def list_vessel_templates() -> list[dict[str, Any]]:
     out = []
     for k, v in VESSEL_TEMPLATES.items():
-        out.append({"name": k, "cn_name": v["cn_name"], "defaults": dict(v["defaults"]), "ranges": v["ranges"]})
+        item = {"name": k, "cn_name": v["cn_name"], "defaults": dict(v["defaults"]), "ranges": v["ranges"]}
+        if "finishes" in v:
+            item["finishes"] = list(v["finishes"])
+        out.append(item)
     return out
